@@ -1,5 +1,7 @@
 # Engineering decisions
 
+For a shorter tour, start with the [engineering quick reference](engineering-quick-reference.md).
+
 Each decision records the failure it addresses, the alternative, its cost and a test or release check. All paths refer to this source tree.
 
 ## 1. Installation boundary

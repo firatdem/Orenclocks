@@ -112,7 +112,8 @@ To stop, run `python ops/clock.py stop`. Run `python ops/clock.py up` to restart
 | --- | --- |
 | [Specification](docs/specification.md) | Roles, routes, transaction boundaries, schema, reports and limits |
 | [Interface guide](docs/interface.md) | Typography, layout, status, mobile controls and motion |
-| [Engineering decisions](docs/decisions.md) | Trade-offs with code and test references |
+| [Engineering quick reference](docs/engineering-quick-reference.md) · [Printable PDF](docs/Orenclocks-engineering-decisions.pdf) | Why the clock works this way, with examples of failures it prevents |
+| [Engineering decisions](docs/decisions.md) | Alternatives, trade-offs, code, tests and when to reconsider each choice |
 | [Verification record](docs/verification.md) | What was checked and what still depends on an operator |
 | [Deployment and recovery](docs/deployment.md) | Fresh install, TLS, backups, upgrades, rollback and troubleshooting |
 | [Agent instructions](AGENTS.md) and [copyable prompt](docs/operator-prompt.md) | The same deployment path with an agent |
