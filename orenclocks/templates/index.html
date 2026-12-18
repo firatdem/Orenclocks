@@ -19,6 +19,7 @@
         <a href="/" data-page="clock" aria-current="page">Time clock</a>
         <a href="/board" data-page="board" hidden>Crew</a>
         <a href="/reports" data-page="reports" hidden>Reports</a>
+        <a href="/audit" data-page="audit" hidden>History</a>
         <a href="/setup" data-page="setup" hidden>Setup</a>
       </nav>
       <div class="account" id="account" hidden>
@@ -145,16 +146,19 @@
       </section>
       <section class="stack" id="reports" aria-label="Reports" hidden>
         <form id="period" class="card pad line">
+          <label>Worker<select name="worker_id"></select></label>
           <label>Start date<input name="start" type="date" required></label>
           <label>End date (exclusive)<input name="end" type="date" required></label>
           <button class="primary">Run report</button>
         </form>
-        <div class="line">
+        <div id="report-summary" class="row" aria-live="polite"></div>
+        <div class="line report-actions">
           <button id="missed" class="outline">Add missed entry</button>
-          <a id="download" class="outline" download>Download latest CSV</a>
+          <a id="download" class="outline" download>Totals CSV</a>
+          <a id="itemized" class="outline" download hidden>Entries CSV</a>
         </div>
         <p class="subtle" id="bounds"></p>
-        <p class="subtle">Hours include completed, nonvoided entries that started in this period. The CSV uses the latest totals at download time.</p>
+        <p class="subtle">Hours include completed, nonvoided entries that started in this period. Downloads use the latest records for the displayed report.</p>
         <div class="card">
           <h2 class="pad">Hours by job and phase</h2>
           <div class="scroll">
@@ -165,10 +169,39 @@
           </div>
         </div>
         <div class="card">
-          <h2 class="pad">Crew entries</h2>
+          <h2 class="pad" id="entry-heading">Crew entries</h2>
           <ul class="entries" id="crew"></ul>
         </div>
       </section>
+      <section class="stack" id="audit" aria-label="History" hidden>
+        <form id="audit-period" class="card pad line">
+          <label>Worker<select name="worker_id"></select></label>
+          <label id="history-kind">Changes<select name="kind">
+            <option value="all">All changes</option>
+            <option value="time">Time entries</option>
+            <option value="setup">Setup</option>
+          </select></label>
+          <label>Start date<input name="start" type="date" required></label>
+          <label>End date (exclusive)<input name="end" type="date" required></label>
+          <button class="primary">Show history</button>
+        </form>
+        <p class="subtle" id="audit-bounds"></p>
+        <div class="card">
+          <h2 class="pad">Audit history</h2>
+          <ul id="audit-list" class="events"></ul>
+          <button class="outline" id="older" hidden>Show older changes</button>
+        </div>
+      </section>
+      <dialog id="timeline" aria-labelledby="timeline-title">
+        <div class="pad stack">
+          <div class="row">
+            <h2 id="timeline-title">Entry history</h2>
+            <button id="timeline-close" class="outline" autofocus>Close</button>
+          </div>
+          <p id="timeline-scope" class="subtle"></p>
+          <ul id="timeline-list" class="events"></ul>
+        </div>
+      </dialog>
       <section class="stack" id="setup" aria-label="Setup" hidden>
         <div class="card pad stack">
           <h2>Organization</h2>

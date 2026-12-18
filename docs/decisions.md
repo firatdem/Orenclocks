@@ -119,3 +119,21 @@ Parallel requests could show totals that disagreed with the visible records. One
 Changing accounts in another tab invalidates the current browser session's outstanding requests. A previously loaded tab also supplies its session token check on API reads. Unrecognized errors retain pending requests even when an intermediary returns a plausible conflict. Maintaining a list of known errors costs additional client work whenever the API changes. Revisit if the protocol gains an explicit response type for all validation failures.
 
 [Report query](../orenclocks/repositories/management.py) · [Review test](../tests/test_review.py) · [Browser client](../orenclocks/static/app.js) · [Browser tests](../tests/browser.cjs)
+
+## 16. Following an entry through corrections
+
+A corrected entry receives a new ID and a void disappears from reports. A list filtered by the current ID would hide earlier decisions. The read-only viewer walks the existing replacement links in both directions, restricting every hop to the same organization and worker. The feed uses the change date, with ID breaking ties for pagination. Supervisors see time history for current worker accounts. Admins also see setup and elevated accounts. Only selected snapshot fields leave the server. A later promotion can change who can see earlier notes. Revisit if historical role-based access or exact historical labels become necessary.
+
+[Feed and chain queries](../orenclocks/repositories/audit.py) · [Projection](../orenclocks/services/audit.py) · [Indexes](../migrations/005_audit_history.sql) · [History tests](../tests/test_audit.py)
+
+## 17. Individual hours and exports
+
+Summing phase rows can double-count people and compound rounding. The database narrows entries by worker before grouping and computes the summary from elapsed seconds in the same snapshot. The crew CSV retains its original columns. Individual exports add identity and an optional itemized download with local offsets. A download can differ after another correction, and exports are held in memory. Revisit for signed period closes or high-volume exports.
+
+[Queries](../orenclocks/repositories/management.py) · [Downloads](../orenclocks/http/exports.py) · [Worker report tests](../tests/test_worker_reports.py)
+
+## 18. Diagnostics and privacy
+
+A failed request needs a traceable reference even when no business action commits. Full access logs could include personal data, and using the audit table for request telemetry would tie troubleshooting to database availability. Each Flask response carries a fresh request ID. Bounded JSON fields on stderr connect it to the route, actor, outcome, timing and replay status. Diagnostic write failures leave the response intact. Rotation limits local retention, and a sanitized code alone may be insufficient for debugging. Revisit when operators need cross-host correlation or a longer retention policy.
+
+[Request hooks](../orenclocks/observability.py) · [Container settings](../compose.yaml) · [Logging tests](../tests/test_observability.py)

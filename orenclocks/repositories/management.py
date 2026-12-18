@@ -166,7 +166,42 @@ def begin_review(conn, actor):
     ).fetchone()
 
 
-def report(conn, org, bounds):
+def report_workers(conn, org, worker_id=None):
+    return conn.execute(
+        """SELECT u.id AS worker_id, u.display_name AS worker_name, u.active, u.role
+           FROM users u
+           WHERE u.org_id = %s AND (%s::bigint IS NULL OR u.id = %s)
+             AND (u.active OR EXISTS (
+                  SELECT FROM time_entries e WHERE e.org_id = u.org_id AND e.worker_id = u.id
+             ))
+           ORDER BY u.display_name, u.id""",
+        (org, worker_id, worker_id),
+    ).fetchall()
+
+
+# A worker selection narrows every query before grouping, counting or exporting.
+_REPORT_SCOPE = """
+    WHERE e.org_id = %(org)s AND e.voided_at IS NULL
+      AND e.started_at >= %(start)s AND e.started_at < %(end)s
+      AND (%(worker_id)s::bigint IS NULL OR e.worker_id = %(worker_id)s)
+"""
+
+
+def report_summary(conn, org, scope):
+    # Sum elapsed seconds before rounding. A worker can appear in multiple groups.
+    return conn.execute(
+        """SELECT COUNT(e.ended_at) AS entry_count,
+                  COUNT(DISTINCT e.worker_id) FILTER (WHERE e.ended_at IS NOT NULL) AS distinct_workers,
+                  COUNT(*) FILTER (WHERE e.ended_at IS NULL) AS open_count,
+                  ROUND(COALESCE(SUM(EXTRACT(EPOCH FROM e.ended_at - e.started_at)), 0) / 3600, 4)
+                      ::double precision AS total_hours
+           FROM time_entries e"""
+        + _REPORT_SCOPE,
+        {**scope, "org": org},
+    ).fetchone()
+
+
+def report(conn, org, scope):
     return conn.execute(
         """SELECT e.job_id, e.phase_id, j.name AS job_name, p.name AS phase_name,
                   COUNT(*) AS entry_count, COUNT(DISTINCT e.worker_id) AS distinct_workers,
@@ -174,27 +209,30 @@ def report(conn, org, bounds):
                       ::double precision AS total_hours
            FROM time_entries e
            JOIN jobs j ON j.org_id = e.org_id AND j.id = e.job_id
-           JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id
-           WHERE e.org_id = %s AND e.started_at >= %s AND e.started_at < %s
-             AND e.ended_at IS NOT NULL AND e.voided_at IS NULL
+           JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id"""
+        + _REPORT_SCOPE
+        + """AND e.ended_at IS NOT NULL
            GROUP BY e.job_id, e.phase_id, j.name, p.name
            ORDER BY j.name, p.name""",
-        (org, *bounds),
+        {**scope, "org": org},
     ).fetchall()
 
 
-def entries(conn, org, bounds):
+def entries(conn, org, scope, *, completed_only=False):
     return conn.execute(
         """SELECT e.id, e.worker_id, u.display_name AS worker_name, u.role AS worker_role,
                   e.job_id, j.name AS job_name, e.phase_id, p.name AS phase_name,
-                  e.started_at, e.ended_at, e.replaces_id
+                  e.started_at, e.ended_at, e.replaces_id,
+                  ROUND(EXTRACT(EPOCH FROM e.ended_at - e.started_at) / 3600, 4)
+                      ::double precision AS elapsed_hours
            FROM time_entries e
            JOIN users u ON u.org_id = e.org_id AND u.id = e.worker_id
            JOIN jobs j ON j.org_id = e.org_id AND j.id = e.job_id
-           JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id
-           WHERE e.org_id = %s AND e.started_at >= %s AND e.started_at < %s
-             AND e.voided_at IS NULL ORDER BY e.started_at DESC, e.id DESC""",
-        (org, *bounds),
+           JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id"""
+        + _REPORT_SCOPE
+        + """AND (NOT %(completed_only)s OR e.ended_at IS NOT NULL)
+           ORDER BY e.started_at DESC, e.id DESC""",
+        {**scope, "org": org, "completed_only": completed_only},
     ).fetchall()
 
 

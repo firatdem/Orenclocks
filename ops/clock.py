@@ -176,6 +176,16 @@ def restore(stack, archive):
     return has_generation
 
 
+def has_pending_migrations(stack):
+    # A recovery generation does not imply all later migrations are present.
+    # Keep migrations explicit on a persistent target and rehearse them in isolation.
+    applied = stack.sql("SELECT name FROM public.schema_migrations ORDER BY name").splitlines()
+    expected = sorted(path.name for path in (ROOT / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
+    if not applied or applied != expected[:len(applied)]:
+        raise SystemExit("Archive migration history does not match this checkout. Keep ingress closed.")
+    return len(applied) < len(expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -211,9 +221,9 @@ def main():
                 stack("up", "-d", "--no-build", "--wait", "--wait-timeout", "90", "verify")
                 print("Gunicorn runtime image passed both HTTP health checks.")
             else:
-                has_generation = restore(stack, args.archive)
+                restore(stack, args.archive)
                 stack("build", "verify")
-                if not has_generation:
+                if has_pending_migrations(stack):
                     print("Testing an older archive. Applying migrations only in the disposable project.")
                     stack.app("migrate", service="verify")
                 stack.app("check", service="verify")
@@ -239,7 +249,8 @@ def main():
     elif action == "backup":
         backup(stack)
     elif action == "restore-new":
-        if restore(stack, args.archive):
+        restore(stack, args.archive)
+        if not has_pending_migrations(stack):
             stack("build", "app")
             stack.app("check")
         else:

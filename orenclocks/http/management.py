@@ -1,5 +1,7 @@
 """HTTP contract for local administrators and time reviewers."""
 
+import re
+
 from flask import Blueprint, request
 
 from orenclocks.errors import Problem
@@ -133,19 +135,34 @@ def set_job_phase(actor):
     )
 
 
+def optional_id(name="worker_id"):
+    values = request.args.getlist(name)
+    if not values:
+        return None
+    if len(values) != 1 or not re.fullmatch(r"[1-9][0-9]{0,18}", values[0]) or int(values[0]) >= 2**63:
+        raise Problem(400, f"invalid_{name}", "Supply a single positive identifier.")
+    return int(values[0])
+
+
+def report_parameters():
+    # A misspelled or malformed worker filter should never export the whole crew.
+    if request.args.keys() - {"start", "end", "worker_id"}:
+        raise Problem(400, "invalid_query", "Use start, end and an optional worker_id.")
+    if any(len(request.args.getlist(key)) != 1 for key in ("start", "end")):
+        raise Problem(400, "invalid_period", "Supply one start date and one end date.")
+    return request.args["start"], request.args["end"], optional_id()
+
+
 @bp.get("/api/reports")
 @require("admin", "manager")
 def report(actor):
-    start, end = request.args.get("start"), request.args.get("end")
-    bounds = management.period(start, end, actor["timezone"])
-    rows = management.report(actor, bounds)
-    return {"start": start, "end": end, "timezone": actor["timezone"], "rows": rows}
+    return management.review(actor, *report_parameters(), include_entries=False)
 
 
 @bp.get("/api/management/entries")
 @require("admin", "manager")
 def entries(actor):
-    return management.review(actor, request.args.get("start"), request.args.get("end"))
+    return management.review(actor, *report_parameters())
 
 
 _TIME_OPTIONS = ("timezone", "started_fold", "ended_fold")

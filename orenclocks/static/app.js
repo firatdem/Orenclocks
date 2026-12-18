@@ -90,6 +90,9 @@ async function request(path, method = "GET", body, action) {
         typeof data.error !== "string" || !data.error.trim()) throw new Error("Unexpected response");
     if (replay) data.message = "Original response · " + data.message;
     const error = new ApiError(response.status, data);
+    const id = response.headers.get("X-Request-ID");
+    error.support = response.status >= 500 && /^[0-9a-f]{32}$/.test(id) ? " Request ID " + id : "";
+    error.message += error.support;
     error.definitive = definitiveFailure(response.status, data.error, receipt);
     throw error;
   }
@@ -121,7 +124,7 @@ function signIn() {
   tickDevice();
   clockTimer = setInterval(tickDevice, 1000);
   for (const form of document.forms) form.reset();
-  admin.board.reset();
+  admin.reset();
   for (const selector of document.querySelectorAll("select[name=job_id], select[name=phase_id], select[name=worker_id]"))
     selector.replaceChildren();
   for (const id of ["entries", "crew", "totals", "users", "jobs", "phases", "pairs", "pending",
@@ -278,7 +281,7 @@ async function submit(action, original, retry = false, onInvalid) {
     else if (error.status === 409 && error.code === "key_mismatch")
       notice(error.message + " Check the original request. Your retry is still saved.", true);
     else if (!error.definitive && error.status !== 401 && error.status !== 403)
-      notice("No confirmed response. The original request is saved on this device.", true);
+      notice("No confirmed response. The original request is saved on this device." + (error.support ?? ""), true);
     else if (retry && error.definitive && error.status === 400 && !retryInput && action.secret === "reason")
       notice("Time was not saved. Reopen the form in Reports. " + error.message, true);
     else reportError(error, "No confirmed response. The original request is saved on this device.");
@@ -410,7 +413,7 @@ async function loadPage(expected = session) {
     if (!supported) {
       const help = isAdmin ? "Choose another time zone in Setup." : "Ask an administrator to update the zone.";
       notice("This browser cannot display " + user.timezone + ". The personal clock uses UTC. " + help, true);
-      if (page === "reports" || page === "board") return;
+      if (["reports", "board", "audit"].includes(page)) return;
     }
     if (page === "clock") {
       renderClock(...await Promise.all([get("status"), get("catalog"), get("entries")]));
@@ -425,12 +428,9 @@ async function loadPage(expected = session) {
     if (error.status !== 401 || !anonymous) {
       reportError(error, "Could not refresh the current records. Check your connection and refresh.");
     }
-    if (page === "reports" && error.status === 400) {
-      $("reports").hidden = false;
-      $("download").hidden = $("missed").hidden = true;
-      $("bounds").textContent = "";
-      $("crew").replaceChildren();
-      $("totals").replaceChildren();
+    if (["reports", "audit"].includes(page) && [400, 404].includes(error.status)) {
+      admin.clearResults(page);
+      $(page).hidden = false;
     }
   } finally {
     $("loading").hidden = true;

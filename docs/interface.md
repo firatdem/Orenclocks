@@ -2,7 +2,7 @@
 
 ## Start with the work
 
-The first screen after sign-in answers three questions. Am I clocked in? Which job and phase am I on? What can I do next? Status, assignment and actions share a single area. History follows on a phone. Crew, reports and setup are visible only to the roles that use them.
+The first screen after sign-in answers three questions. Am I clocked in? Which job and phase am I on? What can I do next? Status, assignment and actions share a single area. History follows on a phone. Crew, Reports, History and Setup are visible only to the roles that use them.
 
 ## Visual language
 
@@ -23,7 +23,9 @@ Use the worker number beside each name to distinguish people who share a name. I
 
 In Reports, use **Add missed entry** or **Edit**. The date and time pickers follow the displayed organization zone. For a one-day report the date starts on that day. A wider report uses today if it falls within the period and otherwise leaves the date blank. Choose a different end date for overnight work. During the repeated hour, select the first or second occurrence. An open shift needs an explicit end time for correction.
 
-On narrow screens, report rows stack job and phase above labeled values so the hours remain visible without horizontal scrolling. The displayed entries and totals share one snapshot. CSV uses the last period that ran and fetches its latest totals when downloaded.
+On narrow screens, report rows stack job and phase above labeled values so the hours remain visible without horizontal scrolling. The displayed entries and totals share one snapshot. Apply a worker and dates with **Run report**. The name and ID above the totals identify the applied selection. **Totals CSV** downloads a fresh report using those filters. **Entries CSV** appears for one person and exports completed entries only. Changing the filter hides downloads and **Add missed entry** until the report runs again.
+
+Use **History** beside an entry for the full sequence of changes, oldest first. Use the **History** tab to search by change date, newest first. Expand **Before and after** to see what changed. Supervisors see worker time history. Admins can also filter on **Setup**. The worker selection then clears because setup events concern the organization.
 
 Show uncertainty honestly. When a reply goes missing, keep the request available and explain that a first arrival would execute now. The user may retry or discard the local copy. A replay always refreshes current status.
 

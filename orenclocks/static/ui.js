@@ -35,7 +35,14 @@ export function jobPicker(form, jobs, selectedJob, selectedPhase, excludePhase) 
   if (selectedPhase) phase.value = String(selectedPhase);
 }
 
-export function entryRow(entry, zone, edit, canRevise = true) {
+export function workerOptions(select, workers, selected) {
+  options(select, workers.map(worker => ({
+    id: worker.worker_id,
+    name: workerLabel(worker) + (worker.active ? "" : " · Inactive")
+  })), "All crew", selected);
+}
+
+export function entryRow(entry, zone, edit, showHistory) {
   const start = new Date(entry.started_at);
   const end = entry.ended_at && new Date(entry.ended_at);
   const format = (date, showDay = true) => date.toLocaleString("en-US", {
@@ -54,7 +61,11 @@ export function entryRow(entry, zone, edit, canRevise = true) {
   const minutes = Math.round((end - start) / 60000);
   const duration = minutes ? Math.floor(minutes / 60) + "h " + (minutes % 60) + "m" : "<1m";
   const meta = element("div", entry.voided_at ? "Voided" : end ? duration : "Active", "meta");
-  if (edit && canRevise) meta.append(element("br"), button("Edit", () => edit(entry)));
+  if (edit && entry.can_revise) {
+    const actions = element("div");
+    actions.append(button("Edit", () => edit(entry)), button("History", () => showHistory(entry.id)));
+    meta.append(actions);
+  }
   item.append(info, meta);
   return item;
 }

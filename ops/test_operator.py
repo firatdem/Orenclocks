@@ -76,6 +76,22 @@ class OperatorTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             clock.backup(dump)
 
+    def test_restore_detects_pending_migrations_even_after_generation_setup(self):
+        migrations = self.root / "migrations"
+        migrations.mkdir()
+        files = ["001_initial.sql", clock.GENERATION_MIGRATION, "005_audit_history.sql"]
+        for name in files:
+            (migrations / name).touch()
+        stack = Mock()
+        stack.sql.return_value = "\n".join(files[:-1])
+        self.assertTrue(clock.has_pending_migrations(stack))
+        stack.sql.return_value = "\n".join(files)
+        self.assertFalse(clock.has_pending_migrations(stack))
+        for history in ("", files[-1], "\n".join(files + ["006_unknown.sql"])):
+            stack.sql.return_value = history
+            with self.assertRaises(SystemExit):
+                clock.has_pending_migrations(stack)
+
     def test_restore_rotates_generation_only_for_migrated_archives(self):
         archive = self.root / "sample.dump"
         archive.write_bytes(b"fictional archive")

@@ -94,7 +94,7 @@ Use the file path reported by a **successful** backup. The PostgreSQL custom-for
 
 Only restore trusted dumps. A database archive can execute SQL. The isolated test restores under the app role in a separate project with fresh credentials, checks tables and runs the app's schema check. Compare reported counts with expectations. This checks schema compatibility and readability. It does not exercise replay of the original signed requests.
 
-For archives made before migration 004, the v0.2 `restore-test` command rehearses pending migrations inside its disposable project. A real `restore-new` of an older archive requires the explicit migration step before startup. For an archive with migration 004 the recovery command generates a new identifier, clears sessions and validates the restored schema. Never copy an old generation into a recovered system. If you use an external snapshot restore, keep ingress closed, invalidate sessions and rotate the singleton generation before allowing writes.
+The current `restore-test` rehearses pending migrations inside its disposable project. This includes archives from schema 004. A real `restore-new` requires the explicit migration step before startup when the archive is older. Both commands clear sessions and rotate the recovery identifier if the archive has migration 004. On earlier schemas migration 004 creates it. Never copy an old generation into a recovered system. If you use an external snapshot restore, keep ingress closed, invalidate sessions and rotate the singleton generation before allowing writes.
 
 When an old pending action still has its receipt, an authorized retry can replay that result. If the receipt was lost in recovery, a stale request returns 409 `generation_changed` even if the database reused the same entry ID. Check the worker's actual entries and the recovery point. Discard the old retry only after reconciliation. Never replace its generation with the new one.
 
@@ -117,12 +117,18 @@ If the original signing key is unavailable, stop and review pending actions with
 
 ## Upgrade and rollback
 
+**Migration 005 and v0.3 clients**
+
+Migration 005 adds three indexes for event ordering, subject lookup and entry joins. It preserves the existing audit records. Allow extra disk space for the indexes and schedule downtime while PostgreSQL builds them. Check your Docker host supports the local log driver. After upgrade, refresh open tabs, run an individual report, open an entry’s History and check the host logs for the matching request ID.
+
+The v0.2 app requires schema 004 and will reject schema 005. If rollback is needed after migration, keep the upgraded volume intact. Recover the verified pre-upgrade backup with the previous checkout in a fresh project and reconcile later writes before switching back. Never remove migration rows by hand.
+
 **Migration 004 and v0.2 clients**
 
 - Review outstanding retries with the crew before the upgrade. Close open forms. Update all clients and reload old tabs after the upgrade. An older tab may still omit the new recovery header and correction precondition. The server refuses an unknown action without the generation it was created under.
 - Custom clients need the [updated API contract](specification.md#retries-and-failure-behavior). Preserve `X-Orenclocks-Generation` alongside the original idempotency key. Send the exact expected end, including null, when correcting or voiding. Supervisors now adjust only worker accounts.
 - The old app expects schema 003. For a rollback to that revision, keep the upgraded volume intact. Recover the pre-upgrade archive in an empty installation with the previous version and reconcile later activity before switching back. Reconcile pending browser requests separately because previous versions lack recovery generation checks.
-- Verify that the organization uses a portable zone such as `America/New_York` or `UTC`. If a browser cannot display an older setting, the personal clock labels its UTC fallback. An administrator can still change the zone in Setup. Reports and Crew require a supported zone.
+- Verify that the organization uses a portable zone such as `America/New_York` or `UTC`. If a browser cannot display an older setting, the personal clock labels its UTC fallback. An administrator can still change the zone in Setup. Reports, Crew and History require a supported zone.
 
 **Before migration 003**, review existing Manager accounts. They will appear as Supervisor and gain permission to add phases to existing jobs and clock workers in and out. Job creation stays with administrators.
 
@@ -132,6 +138,14 @@ Earlier versions could leave an inactive account with an open shift. Migration 0
 2. Schedule downtime and block writes at the proxy. Take a final backup and run `restore-test` with the old revision. Stop the old stack with `python ops/clock.py stop`.
 3. Switch to the reviewed revision, preserving the same protected config and project ID. Run `config-check`, `db-up`, `migrate`, `up` and `verify` in order using the wrapper. Check representative records before reopening ingress.
 4. If the old app supports the resulting schema, return to the old revision and rebuild it. Otherwise recover the pre-upgrade backup on a separate empty installation, verify and switch traffic after approval. Restoring an older backup loses newer writes. Never attempt an unreviewed reverse migration or start a newer PostgreSQL major against an existing volume.
+
+## Request logs
+
+Run `python ops/clock.py logs` on the host to inspect the last 100 app container lines locally. For a server error, match the request ID on screen or the response’s `X-Request-ID` header to `request_id` in the JSON event. A retry has its own request ID. Use `replayed` to see whether the API returned a saved receipt. Check **History** for the durable record of a time or setup change. A missing log line cannot establish whether a write committed.
+
+Flask logs UTC timestamp, level, method, route template and endpoint, status, duration in milliseconds, outcome, a bounded error code, replay flag and authenticated organization and actor IDs when available. Successful health and static requests are quiet. The app omits raw URLs, request and response bodies, cookies, names, IP addresses, headers, passwords, keys and reasons. Unknown routes have no route label. Gunicorn, PostgreSQL and the reverse proxy can emit their own diagnostics. Check each separately. Restrict access, and redact details before sharing anything.
+
+Compose uses Docker’s local driver for the app with three files of up to 10 MB each. Container replacement can discard logs. Database backups retain the audit trail separately. If longer diagnostic retention is required, choose protected storage, set access and deletion rules and review its cost before enabling forwarding.
 
 ## Troubleshooting
 

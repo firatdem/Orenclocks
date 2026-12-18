@@ -4,7 +4,7 @@ import psycopg
 from flask import Flask, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from orenclocks import db
+from orenclocks import db, observability
 from orenclocks.errors import Problem
 
 
@@ -21,10 +21,12 @@ def create_app(config=None):
     if not app.config["DATABASE_URL"] or len(app.config["SECRET_KEY"] or "") < 32:
         raise RuntimeError("Configure DATABASE_URL and a random SECRET_KEY of at least 32 characters.")
 
-    from orenclocks.http import auth, board, clock, exports, management, phases
+    from orenclocks.http import audit, auth, board, clock, exports, management, phases
 
-    for module in (auth, board, clock, exports, management, phases):
+    for module in (audit, auth, board, clock, exports, management, phases):
         app.register_blueprint(module.bp)
+
+    observability.init_app(app)
 
     @app.before_request
     def check_origin():
@@ -53,12 +55,12 @@ def create_app(config=None):
 
     @app.errorhandler(Problem)
     def expected(error):
+        observability.classify_error(error.code)
         return error.body, error.status
 
     @app.errorhandler(psycopg.Error)
     def unavailable(error):
-        # Avoid logging statement arguments, DSNs, secrets or request bodies.
-        app.logger.warning("Database action failed (%s)", error.sqlstate or "connection")
+        observability.classify_error("database_unavailable")
         return (
             {"error": "database_unavailable", "message": "Outcome uncertain. Retry this same action."},
             503,
@@ -67,15 +69,17 @@ def create_app(config=None):
 
     @app.errorhandler(HTTPException)
     def protocol(error):
+        observability.classify_error("http_error")
         return {"error": "http_error", "message": error.name}, error.code
 
     @app.errorhandler(Exception)
     def internal(error):
         if app.testing:
             raise error
-        app.logger.error("Request failed (%s)", type(error).__name__)
+        observability.classify_error("internal_error")
         return {"error": "internal_error", "message": "Outcome uncertain. Retry this same action."}, 500
 
+    @app.get("/audit")
     @app.get("/board")
     @app.get("/reports")
     @app.get("/setup")
@@ -91,6 +95,7 @@ def create_app(config=None):
     def ready():
         if db.ready():
             return {"status": "ready"}
+        observability.classify_error("not_ready")
         return {"status": "not_ready"}, 503
 
     return app

@@ -6,7 +6,11 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 
 | Check | Evidence |
 | --- | --- |
-| Automated suite | 95 passed in Docker, including seven operator tests. Two operator subtests also passed. The separate Gunicorn image passed both health checks |
+| Automated suite | 116 passed in Docker, including eight operator tests. Two operator subtests also passed. The separate Gunicorn image passed both health checks |
+| Individual reports | Verified 3 hours of Rough-in and 5 of Finishing for the same worker and job in Chrome and in both CSVs. PostgreSQL tests cover duplicate names, inactive workers, precision, DST, scope and concurrent changes |
+| History | Walked 51 fictional events across pages without repeats. Checked the original and a correction, assisted punches and their replay, and a void that disappeared from reports but remained in History. Worker and supervisor restrictions passed |
+| Request logging | Inspected JSON from a disposable Compose app. Matched 201 replay and 403 headers to log IDs, checked 401 and 404 responses, and searched for planted credentials, a key, a note and private URL text. Tests cover a failed log write and an unexpected exception |
+| Browser suite | Seven isolated Chrome tests cover session changes, retry safety, supervisor scope, local zones, individual selection, history pagination, sign-out cleanup and a server error ID |
 | Stale edits | The worker clocked out or switched phase after the supervisor opened Reports. Edit and Void returned a replayable 409 and all eight original hours remained. The Chrome drill also checked successful fresh edits and voids |
 | Report snapshot | A worker clocked out between reading totals and details in the same request. Both reads reflected the open shift until the next request. Chrome loaded one report response for both sections |
 | Supervisor scope | Self, peer and administrator adjustments were denied. An administrator could still make those changes. Promoting a worker prevented a supervisor replaying earlier adjustments. Chrome distinguished two identically named workers by number |
@@ -34,7 +38,7 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 
 Automated regression tests live in [tests](../tests) and [ops/test_operator.py](../ops/test_operator.py). The live browser, proxy and restart checks above were separate local exercises. Earlier migration and proxy drills describe the revisions tested at the time.
 
-The optional [browser regressions](../tests/browser.cjs) use the actual templates and JavaScript, with fictional HTTP responses intercepted locally. From a development checkout with Node, Playwright and Chromium available, run `node --test tests/browser.cjs`. Set `CHROME_PATH` to use a local Chrome executable. Four cases cover cross-tab session changes, retry retention, supervisor selection and unavailable zones. These developer tools are optional for operators.
+The optional [browser regressions](../tests/browser.cjs) use the actual templates and JavaScript, with fictional HTTP responses intercepted locally. From a development checkout with Node, Playwright and Chromium available, run `node --test tests/browser.cjs`. Set `CHROME_PATH` to use a local Chrome executable. Seven cases cover cross-tab session changes, retry retention, supervisor selection, unavailable zones, report filters, audit access and request IDs. These developer tools are optional for operators.
 
 ## Repeat the browser checks
 

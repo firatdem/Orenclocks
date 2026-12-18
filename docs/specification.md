@@ -23,10 +23,11 @@ There is one distinct worker across the job. Adding the two phase-level worker c
 | --- | --- | --- |
 | `/` | Every active account | Sign in, refresh status, clock in or out, switch phase and see the most recent 100 personal entries including voids |
 | `/board` | Supervisor, administrator | See crew totals, search and filter by job, clock someone in or out and add phases to existing jobs. Refresh for the latest snapshot |
-| `/reports` | Supervisor, administrator | Review crew entries, filter dates, see completed hours, download CSV, record missed time, correct or void |
+| `/reports` | Supervisor, administrator | Review crew entries, filter by worker and date, see completed hours, export totals or individual entries, record missed time, correct or void |
+| `/audit` | Supervisor, administrator | Review worker time changes, reasons and entry versions. Admins can also review elevated accounts and setup |
 | `/setup` | Administrator | Set name and time zone, manage users, roles and passwords, create or rename jobs and phases, enable allowed pairs |
 
-The four page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. The Supervisor label uses the existing `manager` role in the API and database.
+The five page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. The Supervisor label uses the existing `manager` role in the API and database.
 
 Every role uses the personal clock for its own shifts. Supervisors can punch for active workers. Only an administrator can add, correct or void time for a supervisor or administrator. Administrators can punch for any other active team member. A supervisor can review all crew entries but can adjust only worker accounts. The server checks the target's current role on writes and again before replay. An assisted punch requires a reason, uses database time and records the signed-in actor separately from the worker.
 
@@ -91,14 +92,25 @@ An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_
 | `POST /api/management/job-phases` | `job_id` and exactly one of `phase_id` or `name` | 201, link an existing active phase or create and link a new phase atomically. Duplicate names and enabled pairs return 409 |
 | `POST /api/management/clock-in` | `worker_id, job_id, phase_id, reason` | 201, the worker's new open entry |
 | `POST /api/management/clock-out` | `worker_id, entry_id, reason` | Close only that worker's specified open entry. A stale target returns 409 |
-| `GET /api/reports` | `start, end` | Rows with job and phase IDs and names, `entry_count`, `distinct_workers` and `total_hours` |
-| `GET /api/reports.csv` | Same dates | Fresh totals when downloaded, with period and zone, escaped for spreadsheet use |
-| `GET /api/management/entries` | Same dates | One repeatable-read snapshot with `as_of`, `rows` and nonvoided `entries`, including open time, worker IDs and names, `local_times` and `can_revise` |
+| `GET /api/reports` | `start, end` and optional `worker_id` | Job and phase rows with names, IDs, counts and hours, plus a period `summary` |
+| `GET /api/reports.csv` | Same filters | Fresh grouped totals. Individual reports include worker ID and name |
+| `GET /api/reports/entries.csv` | `start, end, worker_id` required | One row per completed valid entry, with identity, job, phase, local timestamps with offsets, elapsed hours, period and zone |
+| `GET /api/management/entries` | Same filters as reports | One snapshot with `as_of`, `workers`, `summary`, `rows` and nonvoided `entries`, including open time, worker IDs and names, `local_times`, `elapsed_hours` and `can_revise` |
+| `GET /api/management/audit` | `start, end`, optional `worker_id`, `kind` and `before` | Newest 30 visible events, eligible workers, zone and nullable `next_before` |
+| `GET /api/entries/{id}/history` | Any version's entry ID | All visible events for the original, replacements and voids in chronological order |
 | `POST /api/management/entries` | `worker_id, job_id, phase_id, started_at, ended_at, reason` | 201, audited complete missed entry |
 | `POST /api/entries/{id}/correct` | `reason`, `expected_ended_at` and changed time, job or phase fields | 201, replacement referencing original |
 | `POST /api/entries/{id}/void` | `reason, expected_ended_at` | 200, voided entry |
 
 For both correction and void, copy the original `ended_at` into `expected_ended_at` exactly, including fractional seconds. Send JSON null for an open entry. The server compares it after locking the entry. If a worker has since clocked out or changed phase, the server saves a 409 `stale_entry` response. Review the latest record before making a new request. Older receipts can still replay their original requests.
+
+### Reading reports and history
+
+Omit `worker_id` for all eligible people. A selected ID must be a positive integer. Report filters reject unknown keys, duplicates and blank IDs. Both report endpoints return `summary.worker` (null for all crew), `entry_count`, `distinct_workers`, `open_count` and `total_hours`. Only `open_count` includes unfinished time. People with past entries remain selectable after deactivation. A worker can appear in several phase rows and counts once in the summary. Exports rerun the selected query at download time and guard text fields against spreadsheet formulas.
+
+History filters on the **event timestamp** using the same local date convention. For example, a Friday correction to a Monday shift appears in Friday's History. The corrected hours appear in Monday's report if the start is still on Monday. A worker filter selects the person whose time changed. Use `kind=all` (default), `time` or `setup`. Only admins can request setup. Supervisors see events about people who currently have the worker role, including inactive workers. Entry history spans all dates. It follows corrections in either direction from the requested version. Switching phase starts a separate entry.
+
+Each event includes `id`, `occurred_at`, `action`, entity type and ID, actor and worker IDs and names where available, reason, and filtered before/after snapshots. Host actions can have a null actor. Password changes expose only an indicator. People are labeled with current display names and stable IDs. Punch snapshots retain recorded job and phase names when present. ID-only records use current catalog labels. Feed pages sort by descending event time and ID. Pass the returned `next_before` as `before` with unchanged filters and stop at null. Refresh to see new changes.
 
 ### Manual times
 
@@ -179,6 +191,8 @@ Reports use `start=YYYY-MM-DD&end=YYYY-MM-DD` with an exclusive end. Convert eac
 A partial unique index permits at most one open, nonvoided row per worker. An additional foreign key requires an active account for that row. A GiST exclusion constraint prevents overlapping nonvoided intervals for a worker, including historical corrections. Half-open intervals allow adjacent assignments. Clock-out checks the organization, authorized worker, expected entry ID and still-valid open state.
 
 ## Hosting and boundaries
+
+Responses carry a server-generated `X-Request-ID`. The Flask request log uses that ID for correlation and records timing and outcome separately from the durable audit trail. See [request logs](deployment.md#request-logs) for fields and retention.
 
 Gunicorn runs a stateless Flask app with two processes and four threads each. PostgreSQL owns sessions, entries, audits and receipts. The runtime container listens on `0.0.0.0:$PORT`. Compose publishes the app on host loopback only, defaults to port 8000 and keeps the database private on persistent storage. Apply migrations explicitly. Liveness is `GET /health/live`. Readiness is `GET /health/ready` and checks database access, migration history, required columns, the recovery generation and critical indexes, constraints and triggers.
 

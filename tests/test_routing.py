@@ -14,11 +14,11 @@ from orenclocks.services.auth import digest
 
 def test_shell_assets_and_explicit_api_boundaries(app, db):
     client = app.test_client()
-    for path in ("/", "/setup", "/reports", "/board"):
+    for path in ("/", "/setup", "/reports", "/board", "/audit"):
         response = client.get(path)
         assert response.status_code == 200 and b"/static/app.js" in response.data
         assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
-    for asset in ("app.css", "app.js", "ui.js", "management.js", "crew.js", "mark.svg", "dial.js"):
+    for asset in ("app.css", "app.js", "ui.js", "management.js", "crew.js", "history.js", "mark.svg", "dial.js"):
         assert client.get("/static/" + asset).status_code == 200
     assert client.get("/health/live").status_code == client.get("/health/ready").status_code == 200
     assert client.get("/api/status").status_code == 401

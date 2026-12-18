@@ -17,10 +17,12 @@ One installation serves one organization. Flask and PostgreSQL run without a hos
 
 - **Workers** use **Time clock** for their own shifts, phase changes and history.
 - **Supervisors** see live shift counts in **Crew**. Select a job or use **Find job** to search by name. Use **Refresh** for the latest counts. Expand **Off the clock** to clock someone in, or use **Add phase** to attach or create a phase on an existing job.
-- **Reports** lets supervisors add, correct or void time for workers only. An administrator handles adjustments for supervisors and administrators. Check the worker number, pick dates and times in the organization's zone and give a reason. The original entry stays in the audit history.
+- **Reports** shows the whole crew or one worker. Choose the dates and worker, then **Run report**. Download totals by job and phase or [one worker’s completed entries](docs/screenshots/worker-report.png). Open shifts appear separately.
+- **History** shows who changed time, when and why. Open **History** beside a report entry to follow every correction, or [find a voided entry](docs/screenshots/history.png) by the date it changed. Supervisors can review time changes for worker accounts. Admins can also review other staff and setup changes.
+- **Time corrections** let supervisors add, correct or void time for workers only. An administrator handles adjustments for supervisors and administrators. Check the worker number, pick dates and times in the organization's zone and give a reason. The original entry stays in the audit history.
 - **Admins** create jobs in **Setup**, manage assignments and accounts, and can clock other team members in or out. Close or correct any open shift before disabling an account.
 
-**Upgrading to v0.2?** Read the [migration and recovery notes](docs/deployment.md#upgrade-and-rollback) before restarting. This version changes the write API and adds migration 004. Refresh open tabs after the upgrade.
+**Upgrading to v0.3?** Read the [migration and recovery notes](docs/deployment.md#upgrade-and-rollback) before restarting. Migration 005 adds indexes for history. The [request log guide](docs/deployment.md#request-logs) explains how to trace a server error. Refresh open tabs after the upgrade.
 
 ## What happens during a shift
 

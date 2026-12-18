@@ -36,6 +36,18 @@ Sam worked at Bridge House from 8 a.m. to 4 p.m. The 11 a.m. change separates th
   <a href="screenshots/mobile-report.png"><img src="screenshots/mobile-report.png" width="26%" alt="The same report on a phone with a worker count and hours for each phase"></a>
 </p>
 
+## Review one worker
+
+Choose a worker by name and number. This day's two completed entries add up to eight hours. The two downloads give a phase summary or individual rows.
+
+![Worker report showing separate three-hour and five-hour phases](screenshots/worker-report.png)
+
+## Trace a correction
+
+Filter by the date of the change. Open **Before and after** for the previous times and the replacement. **Entry history** follows every version, including changes made outside the current date range.
+
+![Audit history showing a corrected end time and the reason](screenshots/history.png)
+
 ## Review personal entries
 
 On a larger screen, Sam can review the active assignment and recent entries side by side.

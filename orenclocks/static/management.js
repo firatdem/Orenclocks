@@ -1,5 +1,6 @@
 import { crewBoard } from "./crew.js";
-import { byId as $, button, element, entryRow, jobPicker, options, workerLabel } from "./ui.js";
+import { historyViewer } from "./history.js";
+import { byId as $, button, element, entryRow, jobPicker, options, workerLabel, workerOptions } from "./ui.js";
 
 const values = form => Object.fromEntries(new FormData(form));
 
@@ -25,12 +26,6 @@ function nextDate(date) {
   return tomorrow.toISOString().slice(0, 10);
 }
 
-function initialDates(timezone, serverTime) {
-  const today = new Date(serverTime).toLocaleDateString("sv-SE", { timeZone: timezone });
-  $("period").elements.start.value = today.slice(0, 8) + "01";
-  $("period").elements.end.value = nextDate(today);
-}
-
 function totals(rows) {
   const body = $("totals");
   body.replaceChildren();
@@ -50,7 +45,25 @@ function totals(rows) {
 }
 
 export function management({ get, write, reload, run }) {
+  async function filters(form, timezone) {
+    const { start, end } = form.elements;
+    if (!start.value || !end.value) {
+      const { server_time } = await get("status");
+      const today = new Date(server_time).toLocaleDateString("sv-SE", { timeZone: timezone });
+      start.value = today.slice(0, 8) + "01";
+      end.value = nextDate(today);
+    }
+    const bounds = values(form);
+    if (!bounds.worker_id) delete bounds.worker_id;
+    return bounds;
+  }
+
+  const viewer = historyViewer({ get, run, filters });
+  onSubmit("audit-period", reload);
   onSubmit("period", reload);
+  $("period").oninput = () => {
+    $("download").hidden = $("missed").hidden = $("itemized").hidden = true;
+  };
   const zone = $("organization").elements.timezone;
   zone.oninput = () => zone.setCustomValidity("");
   onSubmit("organization", data => {
@@ -77,7 +90,7 @@ export function management({ get, write, reload, run }) {
 
   const board = crewBoard({ get, write, run, onSubmit });
 
-  function entryForm(jobs, timezone, { date = "", entry = null, crew = [] }) {
+  function entryForm(jobs, timezone, { date = "", entry = null, crew = [], selected }) {
     const dialog = $("edit");
     const form = $("correction");
     const fields = form.elements;
@@ -98,7 +111,7 @@ export function management({ get, write, reload, run }) {
     $("close").onclick = () => dialog.close();
     if (missed) {
       const workers = crew.map(person => ({ id: person.worker_id, name: "#" + person.worker_id + " · " + person.worker_name }));
-      options(fields.worker_id, workers, "Choose a worker");
+      options(fields.worker_id, workers, "Choose a worker", selected);
       jobPicker(form, jobs);
     } else {
       jobPicker(form, withOriginalPair(jobs, entry), entry.job_id, entry.phase_id);
@@ -199,28 +212,39 @@ export function management({ get, write, reload, run }) {
   }
 
   async function reports(user) {
-    if (!$("period").elements.start.value || !$("period").elements.end.value)
-      initialDates(user.timezone, (await get("status")).server_time);
-    const bounds = values($("period"));
+    const bounds = await filters($("period"), user.timezone);
     const query = "?" + new URLSearchParams(bounds);
-    const [{ rows, entries, timezone, as_of }, { jobs }, roster] = await Promise.all([
-      get("management/entries" + query), get("catalog"), get("board")
+    const [{ rows, entries, timezone, as_of, workers, summary }, { jobs }] = await Promise.all([
+      get("management/entries" + query), get("catalog")
     ]);
+    workerOptions($("period").elements.worker_id, workers, bounds.worker_id);
+    const { worker, total_hours, entry_count, distinct_workers, open_count } = summary;
+    const who = element("div");
+    who.append(element("h2", worker ? workerLabel(worker) : "All crew"),
+      element("p", [entry_count + " completed", open_count + " open",
+        ...(worker ? [] : [distinct_workers + (distinct_workers === 1 ? " worker" : " workers")])
+      ].join(" · "), "subtle"));
+    $("report-summary").replaceChildren(who, element("strong", total_hours.toFixed(2) + " h"));
+    $("entry-heading").textContent = worker ? "Individual entries" : "Crew entries";
     const checked = new Date(as_of).toLocaleString("en-US", {
       timeZone: timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
     });
     $("bounds").textContent = bounds.start + " to " + bounds.end + " (exclusive) · Checked " + checked;
     $("download").href = "/api/reports.csv" + query;
-    $("download").hidden = $("missed").hidden = false;
-    const crew = roster.crew.filter(person => user.role === "admin" || person.can_clock);
+    $("itemized").hidden = !worker;
+    if (worker) $("itemized").href = "/api/reports/entries.csv" + query;
+    else $("itemized").removeAttribute("href");
+    $("download").hidden = false;
+    const crew = (worker ? [worker] : workers).filter(person => person.active && person.can_audit);
+    $("missed").hidden = !crew.length;
     $("missed").disabled = !crew.length || !jobs.length;
-    const today = new Date(roster.server_time).toLocaleDateString("sv-SE", { timeZone: timezone });
+    const today = new Date(as_of).toLocaleDateString("sv-SE", { timeZone: timezone });
     const date = nextDate(bounds.start) === bounds.end ? bounds.start :
       bounds.start <= today && today < bounds.end ? today : "";
-    $("missed").onclick = () => entryForm(jobs, timezone, { date, crew });
+    $("missed").onclick = () => entryForm(jobs, timezone, { date, crew, selected: bounds.worker_id });
     totals(rows);
     $("crew").replaceChildren(...entries.map(entry =>
-      entryRow(entry, timezone, row => entryForm(jobs, timezone, { entry: row }), entry.can_revise)));
+      entryRow(entry, timezone, row => entryForm(jobs, timezone, { entry: row }), viewer.timeline)));
     if (!entries.length) $("crew").append(element("li", "No entries for these dates.", "subtle"));
   }
 
@@ -288,5 +312,21 @@ export function management({ get, write, reload, run }) {
           { job_id: job.id, phase_id: phase.id, active: false }, "PUT")));
     }));
   }
-  return { setup, reports, board };
+  function clearResults(page) {
+    if (page === "audit") return viewer.clear();
+    for (const id of ["crew", "totals", "bounds", "report-summary"]) $(id).replaceChildren();
+    for (const id of ["download", "itemized"]) {
+      $(id).hidden = true;
+      $(id).removeAttribute("href");
+    }
+    $("missed").onclick = null;
+    $("missed").hidden = true;
+  }
+
+  function reset() {
+    board.reset();
+    viewer.clear();
+    clearResults("reports");
+  }
+  return { setup, reports, board, audit: viewer.audit, reset, clearResults };
 }

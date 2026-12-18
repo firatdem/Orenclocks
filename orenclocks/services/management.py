@@ -169,11 +169,6 @@ def period(start, end, timezone):
         raise Problem(400, "invalid_period", "Use YYYY-MM-DD dates with start before end.") from exc
 
 
-def report(actor, bounds):
-    with connect() as conn:
-        return repo.report(conn, actor["org_id"], bounds)
-
-
 def _entry_json(row):
     return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in row.items()}
 
@@ -182,26 +177,57 @@ def _can_revise(actor, worker_role):
     return actor["role"] == "admin" or (actor["role"] == "manager" and worker_role == "worker")
 
 
-def review(actor, start, end):
-    with connect() as conn:
-        snapshot = repo.begin_review(conn, actor)
-        if not snapshot:
-            raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
-        bounds = period(start, end, snapshot["timezone"])
-        totals = repo.report(conn, actor["org_id"], bounds)
-        entries = repo.entries(conn, actor["org_id"], bounds)
-    zone = ZoneInfo(snapshot["timezone"])
-    for row in entries:
-        row["can_revise"] = _can_revise(actor, row.pop("worker_role"))
-        row["local_times"] = {key: local_times.picker(row[key], zone) for key in local_times.ENDPOINTS}
-    return {
+def _report_context(conn, actor, start, end, worker_id, *, roster=False):
+    snapshot = repo.begin_review(conn, actor)
+    if not snapshot or actor["role"] not in ("admin", "manager"):
+        raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
+    first, last = period(start, end, snapshot["timezone"])
+    scope = {"start": first, "end": last, "worker_id": worker_id}
+    result = {
         "start": start,
         "end": end,
         "timezone": snapshot["timezone"],
         "as_of": snapshot["as_of"].isoformat(),
-        "rows": totals,
-        "entries": [_entry_json(row) for row in entries],
     }
+    selected = None
+    if roster or worker_id is not None:
+        workers = repo.report_workers(conn, actor["org_id"], None if roster else worker_id)
+        for worker in workers:
+            worker["can_audit"] = _can_revise(actor, worker.pop("role"))
+            if worker["worker_id"] == worker_id:
+                selected = worker
+        if worker_id is not None:
+            _found(selected)
+        if roster:
+            result["workers"] = workers
+    return result, scope, selected
+
+
+def review(actor, start, end, worker_id=None, *, include_entries=True):
+    org = actor["org_id"]
+    with connect() as conn:
+        result, scope, worker = _report_context(conn, actor, start, end, worker_id, roster=include_entries)
+        result["rows"] = repo.report(conn, org, scope)
+        result["summary"] = {**repo.report_summary(conn, org, scope), "worker": worker}
+        if not include_entries:
+            return result
+        entries = repo.entries(conn, org, scope)
+    zone = ZoneInfo(result["timezone"])
+    for row in entries:
+        row["can_revise"] = _can_revise(actor, row.pop("worker_role"))
+        row["local_times"] = {key: local_times.picker(row[key], zone) for key in local_times.ENDPOINTS}
+    result["entries"] = [_entry_json(row) for row in entries]
+    return result
+
+
+def completed_entries(actor, start, end, worker_id):
+    if worker_id is None:
+        raise Problem(400, "invalid_worker_id", "Choose a person to download individual entries.")
+    with connect() as conn:
+        result, scope, worker = _report_context(conn, actor, start, end, worker_id)
+        result["worker"] = worker
+        result["entries"] = repo.entries(conn, actor["org_id"], scope, completed_only=True)
+    return result
 
 
 def _review_target(conn, actor, *, worker_id=None, entry_id=None):
