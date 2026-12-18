@@ -90,6 +90,23 @@ dialog { width: min(31rem, 94%); overflow: auto; padding: 0; color: var(--ink);
 dialog::backdrop { background: #19191599; }
 #void { color: #962b1a; border-color: #962b1a; }
 #void:enabled:hover { color: var(--face); background: #962b1a; }
+#edit { width: min(34rem, 94%); }
+#correction { gap: .9rem; overflow-wrap: anywhere; }
+#correction .assignment, #correction .time-pair {
+  display: grid; gap: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#correction .time-range { gap: .65rem; border-top: 1px solid var(--rule); padding-top: .9rem; }
+#edit-zone { color: var(--blue); font-size: 1rem; font-weight: 600; text-wrap: balance; }
+#correction-error { border-left: 3px solid var(--vermilion); padding-left: .75rem; color: #812313; }
+#correction .line { gap: .55rem; }
+@media (max-width: 32rem) {
+  #correction .time-pair { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: .6rem; }
+  #correction input, #correction select { padding-inline: .4rem; font-size: 1rem; }
+  #correction .line button { padding-inline: .5rem; }
+}
+@media (max-width: 23rem) {
+  #correction .time-pair, #correction .assignment { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* Navigation is stable across pages. Roles determine which links are present. */
 header { border-bottom: 2px solid var(--ink); }
@@ -266,4 +283,41 @@ td:last-child { color: var(--blue); }
 @media (forced-colors: active) {
   .dial { visibility: hidden; }
   input, select, button { border: 1px solid ButtonText; }
+}
+
+/* Keep the most staffed jobs in reach. The finder fits the full list on a phone. */
+#board #crew-summary { font-size: 1.22rem; font-weight: 650; letter-spacing: -.02em; }
+#board #job-filter { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .6rem; }
+#board #quick-jobs { display: flex; min-width: 0; }
+#board .job-option, #board #all-jobs {
+  font: 600 1.08rem/1.12 "League Spartan", "Segoe UI", sans-serif;
+  padding: .55rem .8rem;
+  text-align: left;
+}
+#board .job-option { min-width: 0; }
+#board .job-option small { font: 500 .84rem/1.3 var(--mono); color: var(--blue); }
+#board #quick-jobs .job-option span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#board [aria-pressed]:hover { background: #eae8de; }
+#board [aria-pressed="true"] { border-color: var(--ink); background: var(--face); }
+#board #job-results { max-height: min(24rem, 45dvh); overflow-y: auto; }
+#board #job-results .job-option {
+  width: 100%; justify-content: space-between; overflow-wrap: anywhere; border-top: 1px solid var(--rule);
+}
+#board #job-results .job-option:focus-visible { outline-offset: -3px; }
+#board #off-crew summary { cursor: pointer; display: block; }
+#board #off-crew summary::-webkit-details-marker { display: none; }
+#board #off-crew summary h2::before {
+  content: ""; width: .48rem; height: .48rem; border-right: 2px solid; border-bottom: 2px solid;
+  transform: rotate(-45deg); flex-shrink: 0;
+}
+#board #off-crew[open] summary h2::before { transform: rotate(45deg); margin-bottom: .25rem; }
+#board #off-count { margin-left: auto; }
+#board #off-hint { display: block; padding: 0 1.15rem .9rem; }
+#board #off-crew[open] #off-hint { display: none; }
+@media (max-width: 48rem) {
+  #board #job-filter { grid-template-columns: 1fr 1fr; }
+  #board #quick-jobs { grid-area: 2 / 1 / auto / -1; }
+  #board #quick-jobs:empty, #board #quick-jobs button:nth-child(n+3) { display: none; }
+  #board #quick-jobs button { flex: 1; }
+  #board #crew-summary { font-size: 1.08rem; }
 }

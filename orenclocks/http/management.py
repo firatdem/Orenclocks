@@ -152,23 +152,24 @@ def entries(actor):
     return _review(actor, "entries", management.entries)
 
 
+_TIME_OPTIONS = ("timezone", "started_fold", "ended_fold")
+
+
 def _entry_fields(data):
     changes = data.copy()
     reason = management.text(changes.pop("reason"), "reason", 500)
-    if not changes:
+    if not changes.keys() - set(_TIME_OPTIONS):
         raise Problem(400, "empty_update", "Supply at least one correction.")
-    for field, value in changes.items():
-        if field in ("worker_id", "job_id", "phase_id"):
-            positive_id(value)
-        else:
-            changes[field] = management.instant(value)
+    for field in ("worker_id", "job_id", "phase_id"):
+        if field in changes:
+            positive_id(changes[field])
     return changes, reason
 
 
 @bp.post("/api/management/entries")
 @require("admin", "manager")
 def record_entry(actor):
-    data = body(("worker_id", "job_id", "phase_id", "started_at", "ended_at", "reason"))
+    data = body(("worker_id", "job_id", "phase_id", "started_at", "ended_at", "reason"), _TIME_OPTIONS)
     fields, reason = _entry_fields(data)
     return execute(
         actor,
@@ -195,7 +196,7 @@ def void_entry(actor, entry_id):
 @bp.post("/api/entries/<int:entry_id>/correct")
 @require("admin", "manager")
 def correct_entry(actor, entry_id):
-    data = body(("reason",), ("started_at", "ended_at", "job_id", "phase_id"))
+    data = body(("reason",), ("started_at", "ended_at", "job_id", "phase_id", *_TIME_OPTIONS))
     changes, reason = _entry_fields(data)
     payload = {"id": positive_id(entry_id), **data}
     return execute(

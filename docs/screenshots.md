@@ -18,6 +18,15 @@ Five people are on the clock. Rosa can clock a worker in or out, or add a phase 
 
 ![Five crew members on the clock across four jobs and eight people off the clock](screenshots/crew.png)
 
+## Focus on one job or correct a time
+
+Selecting Birch Library shows Ivy and Sam on two different phases. **Find job** searches the full list. In **Reports**, the date and time controls use the organization's time zone even if the supervisor is traveling.
+
+<p align="center">
+  <a href="screenshots/crew-filter.png"><img src="screenshots/crew-filter.png" width="38%" alt="Crew filtered to two people at Birch Library with the off-clock team collapsed"></a>
+  <a href="screenshots/correction.png"><img src="screenshots/correction.png" width="38%" alt="Sam's correction form with start and end pickers set to Los Angeles time"></a>
+</p>
+
 ## Check yesterday's hours
 
 Sam worked at Bridge House from 8 a.m. to 4 p.m. The 11 a.m. change separates three hours of rough-in from five hours of finishing. Both entries appear below the totals.

@@ -15,7 +15,13 @@ The first screen after sign-in answers three questions. Am I clocked in? Which j
 
 Keep the main actions at least 44 CSS pixels tall. Use visible keyboard focus, native inputs, explicit action labels and a single primary submit button per task. A phase change requires the worker to select a different assignment. A void requires confirmation and an explanation.
 
-The crew board displays its snapshot time. Refreshing is deliberate. On narrow screens, report rows stack job and phase above labeled values so the hours remain visible without horizontal scrolling. Export uses the last period that actually ran.
+Crew displays the last check time, team-wide on and off counts and the number of staffed jobs. Choose a busy job directly or use **Find job** for a searchable list with counts. The list includes active jobs with no workers and archived jobs with an open shift. **Refresh** keeps the selection. **All jobs** clears it.
+
+With a job selected, the heading counts only people clocked in there. Expand **Off the clock** to see everyone available across the team. **Clock in** and **Add phase** preselect the current job when eligible. Both still require confirmation.
+
+In Reports, use **Add missed entry** or **Edit**. The date and time pickers follow the displayed organization zone. For a one-day report the date starts on that day. A wider report uses today if it falls within the period and otherwise leaves the date blank. Choose a different end date for overnight work. During the repeated hour, select the first or second occurrence. An open shift needs an explicit end time for correction.
+
+On narrow screens, report rows stack job and phase above labeled values so the hours remain visible without horizontal scrolling. Export uses the last period that actually ran.
 
 Show uncertainty honestly. When a reply goes missing, keep the request available and explain that a first arrival would execute now. The user may retry or discard the local copy. A replay always refreshes current status.
 

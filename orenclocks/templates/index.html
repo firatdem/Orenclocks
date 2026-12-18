@@ -98,19 +98,50 @@
       </section>
       <section class="stack" id="board" aria-label="Crew" hidden>
         <div class="row board-tools">
-          <p class="subtle" id="checked"></p>
+          <div>
+            <p id="crew-summary"></p>
+            <p class="subtle" id="checked"></p>
+          </div>
           <button id="add-phase" class="outline" aria-haspopup="dialog">Add phase</button>
+        </div>
+        <div id="job-filter" role="group" aria-label="Filter crew by job">
+          <button id="all-jobs" aria-pressed="true">All jobs</button>
+          <div id="quick-jobs"></div>
+          <button id="find-job" class="outline" aria-haspopup="dialog">
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+              stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>
+            Find job
+          </button>
         </div>
         <div class="columns board-lists">
           <div class="card">
-            <h2 class="pad row working">On the clock <span id="on-count"></span></h2>
+            <h2 class="pad row working" aria-live="polite" aria-atomic="true">
+              <strong id="on-title">On the clock</strong> <span id="on-count"></span>
+            </h2>
             <ul class="entries" id="on-clock"></ul>
           </div>
-          <div class="card">
-            <h2 class="pad row">Off the clock <span id="off-count"></span></h2>
+          <details id="off-crew" class="card" open>
+            <summary>
+              <h2 class="pad row">Off the clock <span id="off-count"></span></h2>
+              <span class="subtle" id="off-hint" hidden>Show everyone off the clock</span>
+            </summary>
             <ul class="entries" id="off-clock"></ul>
-          </div>
+          </details>
         </div>
+        <dialog id="job-finder" aria-labelledby="finder-title">
+          <div class="pad stack">
+            <div class="row">
+              <h2 id="finder-title">Find a job</h2>
+              <button class="quiet" id="close-finder">Cancel</button>
+            </div>
+            <input id="job-search" type="search" aria-label="Search jobs" placeholder="Search jobs"
+              autocomplete="off" autofocus>
+            <div>
+              <p class="row eyebrow">Job <span>On the clock</span></p>
+              <div id="job-results" role="group" aria-label="Jobs"></div>
+            </div>
+          </div>
+        </dialog>
       </section>
       <section class="stack" id="reports" aria-label="Reports" hidden>
         <form id="period" class="card pad line">
@@ -228,17 +259,32 @@
     </form>
   </dialog>
   <dialog id="edit" aria-labelledby="edit-name">
-    <form id="correction" class="pad stack">
-      <h2 id="edit-name">Correct entry</h2>
-      <p id="edit-job"></p>
+    <form id="correction" class="pad stack" method="post" autocomplete="off">
+      <div>
+        <h2 id="edit-name">Correct entry</h2>
+        <p id="edit-job"></p>
+      </div>
       <label id="worker-label" hidden>Worker<select name="worker_id" disabled required></select></label>
-      <label>Job<select name="job_id" required></select></label>
-      <label>Phase<select name="phase_id" required></select></label>
-      <p class="subtle">Use ISO date and time with a UTC offset, such as 2026-03-16T08:00:00-04:00. Z means UTC.</p>
-      <label>Start<input name="started_at" required></label>
-      <label>End<input name="ended_at" required></label>
-      <label>Reason<input name="reason" required maxlength="500"></label>
+      <div class="assignment">
+        <label>Job<select name="job_id" required></select></label>
+        <label>Phase<select name="phase_id" required></select></label>
+      </div>
+      <div class="stack time-range" role="group" aria-labelledby="edit-zone">
+        <p id="edit-zone"></p>
+        <div class="time-pair">
+          <label>Start date<input name="start_date" type="date" required></label>
+          <label>Start time<input name="start_time" type="time" required></label>
+        </div>
+        <label hidden>Start occurrence<select name="started_fold" required disabled></select></label>
+        <div class="time-pair">
+          <label>End date<input name="end_date" type="date" required></label>
+          <label>End time<input name="end_time" type="time" required></label>
+        </div>
+        <label hidden>End occurrence<select name="ended_fold" required disabled></select></label>
+      </div>
+      <label>Reason<input name="reason" required maxlength="500" pattern=".*\S.*"></label>
       <p class="subtle" id="audit-note">The original record stays in the audit history.</p>
+      <p id="correction-error" role="alert" tabindex="-1" hidden></p>
       <div class="line">
         <button id="save-entry" class="primary">Save correction</button>
         <button class="outline" id="void" type="button">Void entry</button>

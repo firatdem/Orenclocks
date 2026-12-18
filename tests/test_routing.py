@@ -18,7 +18,7 @@ def test_shell_assets_and_explicit_api_boundaries(app, db):
         response = client.get(path)
         assert response.status_code == 200 and b"/static/app.js" in response.data
         assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
-    for asset in ("app.css", "app.js", "ui.js", "management.js", "mark.svg", "dial.js"):
+    for asset in ("app.css", "app.js", "ui.js", "management.js", "crew.js", "mark.svg", "dial.js"):
         assert client.get("/static/" + asset).status_code == 200
     assert client.get("/health/live").status_code == client.get("/health/ready").status_code == 200
     assert client.get("/api/status").status_code == 401

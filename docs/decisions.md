@@ -79,3 +79,19 @@ Removing a worker from the board mid-shift can hide open time. Automatically end
 PostgreSQL enforces the rule even for a direct database write. An open, nonvoided entry generates a true value that must match its worker's active flag. A closed or voided entry generates NULL, so it retains its worker reference without requiring the account to stay active. This costs an extra index and a table rewrite at upgrade. Revisit if the product needs a separate emergency sign-in suspension.
 
 [Database constraint](../migrations/003_active_worker.sql) · [Account changes](../orenclocks/services/management.py) · [Direct SQL tests](../tests/test_clock.py) · [Deactivation races](../tests/test_supervised_clock.py)
+
+## 11. Local date and time corrections
+
+Changing a January date to July could carry a winter UTC offset into summer. Letting the browser convert a local time would instead depend on the supervisor's device zone. The picker sends local minutes and the zone shown to the user. After checking for a receipt, the server locks the organization setting and resolves each changed endpoint with its own date. A skipped minute requires a different time. A repeated minute requires an explicit choice. Existing absolute-time API requests remain valid.
+
+Manual edits have minute precision. Omitting an unchanged endpoint preserves its original precision. Revisit if work records require second-level manual adjustments or jobs in different zones within one organization.
+
+[Time conversion](../orenclocks/services/local_times.py) · [Write path](../orenclocks/services/management.py) · [Time zone and replay tests](../tests/test_local_times.py)
+
+## 12. Job filters on Crew
+
+A row of buttons for every job pushes the roster off a phone screen. Show headcounts for the busiest jobs and offer a searchable list for the rest. Filter the existing authorized snapshot by job ID so totals, names and assignment details share a timestamp. Only the finder needs the full active job list. Include staffed jobs from the snapshot even after archival so supervisors can still close those shifts.
+
+Off-clock people have no current assignment. Keep them in a separate team-wide list and collapse it when filtering. Refresh keeps the selection and sign-out clears it. This design loads the full roster. Revisit server-side search and paging if roster size or refresh time becomes a problem.
+
+[Crew interface](../orenclocks/static/crew.js) · [Roster tests](../tests/test_board.py) · [Browser checks](verification.md)

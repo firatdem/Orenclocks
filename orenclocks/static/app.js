@@ -26,6 +26,7 @@ class ApiError extends Error {
     super(body.message);
     this.status = status;
     this.code = body.error;
+    this.choices = body.choices;
   }
 }
 
@@ -69,17 +70,19 @@ function signIn() {
   page = "clock";
   document.title = "Sign in · Orenclocks";
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  for (const tab of tabs) $(tab.dataset.page).hidden = true;
   $("workspace").hidden = $("account").hidden = $("tabs").hidden = true;
   $("signin").hidden = false;
   tickDevice();
   clockTimer = setInterval(tickDevice, 1000);
   for (const form of document.forms) form.reset();
+  admin.board.reset();
   for (const selector of document.querySelectorAll("select[name=job_id], select[name=phase_id], select[name=worker_id]"))
     selector.replaceChildren();
   for (const id of ["entries", "crew", "totals", "users", "jobs", "phases", "pairs", "pending",
                     "on-clock", "off-clock", "checked", "on-count", "off-count", "bounds",
                     "crew-person", "crew-shift", "current-job", "current-phase", "started",
-                    "edit-job", "user-heading", "person", "org", "zone"]) {
+                    "edit-job", "edit-zone", "correction-error", "user-heading", "person", "org", "zone"]) {
     $(id).replaceChildren();
   }
 }
@@ -191,7 +194,7 @@ function showPending() {
   }
 }
 
-async function submit(action, original, retry = false) {
+async function submit(action, original, retry = false, onInvalid) {
   if (!validAction(action)) throw new Error("Invalid pending action");
   const storageKey = prefix() + action.key;
   const body = { ...action.payload };
@@ -204,11 +207,23 @@ async function submit(action, original, retry = false) {
   } catch (error) {
     // Authentication may be restored later. Retain the exact action across a
     // login, timeout or server error. An invalid or expired key cannot be reused.
-    const retryInput = retry && action.secret && [400, 422].includes(error.status);
+    // Re-entering the reason cannot repair a skipped or repeated minute.
+    // A confirmed time validation failure requires a newly reviewed action.
+    const invalidTime = error.status === 400 &&
+      ["nonexistent_time", "ambiguous_time", "invalid_fold", "invalid_time", "invalid_interval"].includes(error.code);
+    const retryInput = retry && action.secret && !invalidTime && [400, 422].includes(error.status);
     if (!retryInput && [400, 404, 409, 410, 422].includes(error.status) && error.code !== "key_mismatch") {
       localStorage.removeItem(storageKey);
+      if (session && !navigationQueued && onInvalid &&
+          ([400, 422].includes(error.status) || ["future_entry", "overlap"].includes(error.code))) {
+        showPending();
+        onInvalid(error);
+        return;
+      }
     }
-    reportError(error, "No confirmed response. The original request is saved on this device.");
+    if (retry && invalidTime)
+      notice("Time was not saved. Reopen the form in Reports. " + error.message, true);
+    else reportError(error, "No confirmed response. The original request is saved on this device.");
   }
   if (session) {
     showPending();
@@ -216,7 +231,7 @@ async function submit(action, original, retry = false) {
   }
 }
 
-function write(label, path, payload, method = "POST") {
+function write(label, path, payload, method = "POST", onInvalid) {
   return run(async () => {
     if (!$("pending").hidden) {
       notice("Resolve the unconfirmed action above before starting another.", true);
@@ -237,7 +252,7 @@ function write(label, path, payload, method = "POST") {
       notice("Could not save this request in browser storage. Nothing was sent.", true);
       return;
     }
-    await submit(action, payload[secret]);
+    await submit(action, payload[secret], false, onInvalid);
   });
 }
 

@@ -22,7 +22,7 @@ There is one distinct worker across the job. Adding the two phase-level worker c
 | Page | Who can use it | What it does |
 | --- | --- | --- |
 | `/` | Every active account | Sign in, refresh status, clock in or out, switch phase and see the most recent 100 personal entries including voids |
-| `/board` | Supervisor, administrator | Check the active roster, clock someone in or out and add phases to existing jobs. Refresh for the latest snapshot |
+| `/board` | Supervisor, administrator | See crew totals, search and filter by job, clock someone in or out and add phases to existing jobs. Refresh for the latest snapshot |
 | `/reports` | Supervisor, administrator | Review crew entries, filter dates, see completed hours, download CSV, record missed time, correct or void |
 | `/setup` | Administrator | Set name and time zone, manage users, roles and passwords, create or rename jobs and phases, enable allowed pairs |
 
@@ -91,12 +91,22 @@ An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_
 | `POST /api/management/clock-out` | `worker_id, entry_id, reason` | Close only that worker's specified open entry. A stale target returns 409 |
 | `GET /api/reports` | `start, end` | Rows with job and phase IDs and names, `entry_count`, `distinct_workers` and `total_hours` |
 | `GET /api/reports.csv` | Same dates | Same totals with period and time zone, escaped for spreadsheet use |
-| `GET /api/management/entries` | Same dates | Nonvoided crew entries including open time, worker names and the viewer's `can_revise` permission |
+| `GET /api/management/entries` | Same dates | Nonvoided crew entries including open time, worker names, `local_times` for the pickers and the viewer's `can_revise` permission |
 | `POST /api/management/entries` | `worker_id, job_id, phase_id, started_at, ended_at, reason` | 201, audited complete missed entry |
 | `POST /api/entries/{id}/correct` | `reason` and changed time, job or phase fields | 201, replacement referencing original |
 | `POST /api/entries/{id}/void` | `reason` | 200, voided entry |
 
-A reason is required and limited to 500 characters. Corrections and missed shifts use explicit UTC offsets. They must end after the start and no later than server time. The database rejects overlapping valid time. Correcting an open record requires its end time. A time-only correction can retain an archived assignment. Reassigning it requires a currently allowed pair. A void or correction preserves the prior row, marks it void and excludes it from totals. A rejected replacement leaves the prior row valid.
+### Manual times
+
+The editor shows dates and times in the organization's configured IANA zone. For each endpoint, `local_times` supplies a `local` value in `YYYY-MM-DDTHH:MM` format and, for repeated minutes, the stored `fold` and both `choices`. An open entry has a null end. The editor sends only changed fields so untouched instants keep their seconds and fractional precision.
+
+For a local-time write, include `timezone` from the report response and supply the changed `started_at` or `ended_at` as local minutes. The server checks this zone against the organization's current setting before resolving each date independently. A mismatch returns 409 `timezone_changed`. Review the refreshed times before making a new request. Saved receipts still replay their original result.
+
+- A skipped minute returns 400 `nonexistent_time`. Choose a valid time.
+- A repeated minute returns 400 `ambiguous_time` with `choices` keyed by endpoint. Resubmit with `started_fold` or `ended_fold` only for those endpoints. Integer 0 means the first occurrence and 1 means the second.
+- API clients that omit `timezone` must send explicit ISO 8601 offsets or `Z`. These continue to represent absolute instants. The server rejects mixed formats.
+
+A reason is required and limited to 500 characters. Completed entries must end after the start and no later than server time. The database rejects overlapping valid time. Correcting an open record requires its end time. A time-only correction can retain an archived assignment. Reassigning it requires a currently allowed pair. A void or correction preserves the prior row, marks it void and excludes it from totals. A rejected replacement leaves the prior row valid.
 
 ### Administrator configuration
 

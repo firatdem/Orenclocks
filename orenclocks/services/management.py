@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, available_timezones
 from orenclocks.db import audit, connect
 from orenclocks.errors import Problem
 from orenclocks.repositories import management as repo
-from orenclocks.services import clock
+from orenclocks.services import clock, local_times
 from orenclocks.validation import password_hash, username
 
 
@@ -184,19 +184,20 @@ def _can_revise(actor, entry, worker_role):
 def entries(actor, bounds):
     with connect() as conn:
         rows = repo.entries(conn, actor["org_id"], bounds)
+    zone = ZoneInfo(actor["timezone"])
     for row in rows:
         row["can_revise"] = _can_revise(actor, row, row.pop("worker_role"))
+        row["local_times"] = {key: local_times.picker(row[key], zone) for key in local_times.ENDPOINTS}
     return [_entry_json(row) for row in rows]
 
 
-def instant(value):
-    try:
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            raise ValueError
-        return parsed.astimezone(UTC)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise Problem(400, "invalid_time", "Supply an ISO timestamp with a UTC offset.") from exc
+def _resolve_times(conn, org, fields):
+    # Only evaluate an unconfirmed action. A replay keeps its original result
+    # even if an administrator has changed the organization zone since then.
+    zone = None
+    if "timezone" in fields:
+        zone = _found(repo.organization(conn, org, lock=True))["timezone"]
+    return local_times.resolve(fields, zone)
 
 
 def _validate_interval(fields, now):
@@ -209,6 +210,7 @@ def _validate_interval(fields, now):
 def record_entry(conn, actor, fields, reason):
     """Record a missed complete shift. The manager remains the actor in the audit trail."""
     org = actor["org_id"]
+    fields = _resolve_times(conn, org, fields)
     worker = _found(repo.lock_user(conn, org, fields["worker_id"]))
     if not worker["active"]:
         raise Problem(409, "inactive_worker", "Choose an active crew member.")
@@ -231,6 +233,8 @@ def _validate_replacement(conn, actor, original, updated, now):
 def revise_entry(conn, actor, entry_id, reason, changes=None):
     """Void or atomically void-and-replace. The action savepoint covers both writes."""
     org = actor["org_id"]
+    if changes is not None:
+        changes = _resolve_times(conn, org, changes)
     original = _found(repo.lock_entry(conn, org, entry_id))
     if not _can_revise(actor, original, original.pop("worker_role")):
         raise Problem(403, "forbidden", "Only an administrator can end this person's shift.")

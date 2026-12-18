@@ -6,7 +6,10 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 
 | Check | Evidence |
 | --- | --- |
-| Automated suite | 56 passed in Docker. 51 application cases and five operator safety cases. The separate Gunicorn image passed both health checks |
+| Automated suite | 65 passed in Docker. 60 application cases and five operator safety cases. The separate Gunicorn image passed both health checks |
+| Manual entry times | In Chrome set to Tokyo, moving an 8–11 a.m. New York entry from January to July previously displayed 9 a.m.–noon. The same date change now displays 8–11 a.m. Preserved fractional seconds on a phase edit, rejected a stale zone, checked a UTC midnight entry, a one-day report and an overnight entry |
+| Daylight saving and retries | Refused a skipped minute and counted one hour between the two occurrences of 1:30 a.m. Reopened the editor with both choices intact. Dropped a validation reply and a successful 201 separately, then reloaded and retried each original key. A delayed validation error after sign-out kept the form closed |
+| Crew job filter | Tested 52 fictional jobs at widths of 320, 390, 768 and 1280 pixels. Searched by partial name, selected an empty job, added a phase, closed an archived job's open shift, clocked in and out under a filter, refreshed and signed out |
 | Supervisor controls | In separate Chrome sessions, a supervisor created a phase, reused it on another job and clocked a worker in and out. The job creation endpoint returned 403. A worker's phase switch invalidated an older clock-out dialog. A lost clock-out reply replayed after reload with the same key and re-entered reason |
 | Deactivation | The admin received 409 during an open shift. The worker retained access. After clock-out, disabling the account revoked the worker's session. Re-enabling restored the worker off duty |
 | Upgrade to migration 003 | Reproduced an inactive account with open time on the earlier version. Migration stopped at version 002. After the fictional account was reactivated on the previous revision, migration preserved all 19 entries including five open shifts. A later isolated restore passed with 21 entries and all three migrations |
@@ -24,6 +27,15 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 | Container configuration | Checked the non-root runtime, private database, loopback application port, isolated test network, disposable database and both HTTP health checks. A temporary-directory restart failure was reproduced and recovered by restoring the bind-mounted file. The full restart drill then passed in persistent storage |
 
 Automated regression tests live in [tests](../tests) and [ops/test_operator.py](../ops/test_operator.py). The browser, proxy and restart checks above were separate local exercises.
+
+## Repeat the browser checks
+
+On a disposable installation, set the organization to `America/New_York` and use a different device zone. Use fictional workers without overlapping time.
+
+1. Run a report for January 15–16, 2025, with the end date exclusive. Add an 8–11 a.m. entry. Confirm both dates start on January 15 and the report shows three hours.
+2. Edit both dates to July 15. Run the July 15–16 report and confirm the entry still reads 8–11 a.m. The UTC start changes from 13:00 to 12:00. Change only the phase and verify the times stay put.
+3. Try March 9, 2025 at 2:30 a.m. Confirm the form rejects that time and keeps the reason. On November 2, 2025, choose 1:30 a.m. twice, first occurrence to second occurrence. Expect one hour.
+4. Open Crew with more jobs than fit in the quick list. Try **Find job** with part of a name, then with an unmatched name. Select a job, refresh, expand **Off the clock** and clock a worker in and out. Check the selected count and team totals after each action. Select **All jobs** to restore the roster.
 
 ## Remaining host checks
 
