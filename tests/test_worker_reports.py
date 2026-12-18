@@ -7,6 +7,7 @@ import pytest
 from conftest import login
 
 from orenclocks.repositories import management as repo
+from orenclocks.services import management
 
 REVIEW = "/api/management/entries"
 TOTALS = "/api/reports"
@@ -144,3 +145,124 @@ def test_summary_and_details_stay_with_grouped_snapshot(manager, seed, db, monke
     assert after["summary"]["open_count"] == 0
     assert after["summary"]["total_hours"] == after["rows"][0]["total_hours"] == 1
     assert after["entries"][0]["elapsed_hours"] == 1
+
+
+def test_report_rechecks_temporary_password_at_snapshot_start(manager, seed, db, monkeypatch):
+    begin = repo.begin_review
+
+    def reset_before_read(conn, actor):
+        db.execute("UPDATE users SET must_change_password=true WHERE id=%s", (seed["manager_id"],))
+        return begin(conn, actor)
+
+    monkeypatch.setattr(repo, "begin_review", reset_before_read)
+    response = manager.get(GROUPED + PERIOD)
+    assert response.status_code == 403 and "Content-Disposition" not in response.headers
+
+
+def test_large_crew_pages_tied_starts_once_with_whole_period_totals(manager, seed, db, hashed):
+    # A crew started at the same instant. A timestamp-only cursor would skip
+    # every remaining worker after page one.
+    ids = db.execute(
+        """WITH people AS (
+               INSERT INTO users(org_id,username,display_name,password_hash,role)
+               SELECT %s,'crew-' || n,'Crew member ' || n,%s,'worker'
+               FROM generate_series(1,123) n RETURNING org_id,id
+           )
+           INSERT INTO time_entries(org_id,worker_id,job_id,phase_id,started_at,ended_at)
+           SELECT org_id,id,%s,%s,'2024-11-03 05:00Z','2024-11-03 06:00Z' FROM people
+           RETURNING id""",
+        (seed["org_id"], hashed, seed["job_id"], seed["phase_id"]),
+    ).fetchall()
+    # The highest entry ID is older than all the other starts.
+    oldest = entry(db, seed, "2024-11-03 04:00Z", "2024-11-03 05:00Z")
+    url, before, seen = REVIEW + PERIOD, "", []
+    for size in (50, 50, 24):
+        report = manager.get(url + before).json
+        assert len(report["entries"]) == size
+        assert report["summary"]["distinct_workers"] == report["summary"]["entry_count"] == 124
+        assert report["rows"][0]["entry_count"] == report["summary"]["total_hours"] == 124
+        seen.extend(row["id"] for row in report["entries"])
+        if size == 50:
+            assert report["next_before"] == seen[-1]
+            before = f"&before={report['next_before']}"
+    assert report["next_before"] is None
+    assert seen == sorted((row["id"] for row in ids), reverse=True) + [oldest]
+
+
+def test_cursor_must_match_visibility_period_and_worker(manager, seed, db):
+    worker = seed["worker_id"]
+    current = entry(db, seed, "2024-11-03 05:00Z", "2024-11-03 06:00Z")
+    previous = entry(db, seed, "2024-11-02 05:00Z", "2024-11-02 06:00Z")
+    void = entry(db, seed, "2024-11-03 06:00Z", "2024-11-03 07:00Z", void=True)
+    other = entry(db, seed, "2024-11-03 05:00Z", "2024-11-03 06:00Z", worker="worker2_id")
+    query = PERIOD + f"&worker_id={worker}"
+    for value in ("", "-1", "0", f"{current}&before={current}", 999_999, previous, void, other):
+        response = manager.get(REVIEW + query + f"&before={value}")
+        assert response.status_code == 400 and response.json["error"] == "invalid_before"
+    for path in (TOTALS, GROUPED, ITEMIZED):
+        assert manager.get(path + query + f"&before={current}").status_code == 400
+
+
+def test_period_allows_a_leap_year_and_rejects_longer_periods(manager, seed):
+    for path in (REVIEW, TOTALS, GROUPED, ITEMIZED):
+        url = path + f"?worker_id={seed['worker_id']}&start=2024-01-01&end="
+        assert manager.get(url + "2025-01-01").status_code == 200
+        response = manager.get(url + "2025-01-02")
+        assert response.status_code == 400 and response.json["error"] == "invalid_period"
+
+
+def test_oversized_results_return_an_error_before_sending_csv(manager, seed, db, monkeypatch):
+    query = PERIOD + f"&worker_id={seed['worker_id']}"
+    entry(db, seed, "2024-11-03 06:00Z", "2024-11-03 07:00Z")
+    entry(db, seed, "2024-11-03 07:00Z", "2024-11-03 08:00Z", phase="phase2_id")
+    for path in (REVIEW, TOTALS, GROUPED, ITEMIZED):
+        monkeypatch.setattr(management, "REPORT_ROW_LIMIT", 2)
+        assert manager.get(path + query).status_code == 200
+        monkeypatch.setattr(management, "REPORT_ROW_LIMIT", 1)
+        response = manager.get(path + query)
+        assert response.status_code == 400 and response.json["error"] == "report_too_large"
+        assert "Content-Disposition" not in response.headers
+
+
+def test_itemized_export_includes_all_pages_in_chunks(manager, seed, db):
+    worker = seed["worker_id"]
+    query = PERIOD + f"&worker_id={worker}"
+    db.execute(
+        """INSERT INTO time_entries(org_id,worker_id,job_id,phase_id,started_at,ended_at)
+           SELECT %s,%s,%s,%s,instant,instant + interval '1 minute'
+           FROM generate_series('2024-11-03 06:00Z'::timestamptz,'2024-11-03 15:59Z'::timestamptz,
+                                interval '1 minute') instant""",
+        (seed["org_id"], worker, seed["job_id"], seed["phase_id"]),
+    )
+    first = manager.get(REVIEW + query).json
+    assert len(first["entries"]) == 50 and first["summary"]["total_hours"] == 10
+    response = manager.get(ITEMIZED + query, buffered=False)
+    chunks = list(response.response)
+    assert len(chunks) > 1
+    rows = list(csv.DictReader(StringIO(b"".join(chunks).decode())))
+    assert len(rows) == len({row["Entry ID"] for row in rows}) == 600
+    assert [int(row["Entry ID"]) for row in rows[:50]] == [row["id"] for row in first["entries"]]
+
+
+def test_csv_ids_survive_catalog_renames_and_name_reuse(manager, seed, db):
+    query = PERIOD + f"&worker_id={seed['worker_id']}"
+    entry(db, seed, "2024-11-03 05:00Z", "2024-11-03 06:00Z")
+
+    def pairs(path):
+        rows = csv.DictReader(StringIO(manager.get(path + query).get_data(as_text=True)))
+        return {(row["Job"], row["Phase"]): (int(row["Job ID"]), int(row["Phase ID"])) for row in rows}
+
+    first = seed["job_id"], seed["phase_id"]
+    for path in (GROUPED, ITEMIZED):
+        assert pairs(path) == {("Bridge House", "Rough-in"): first}
+    db.execute("UPDATE jobs SET name='Old site' WHERE id=%s", (first[0],))
+    db.execute("UPDATE phases SET name='Old phase' WHERE id=%s", (first[1],))
+    org = seed["org_id"]
+    job = db.execute("INSERT INTO jobs(org_id,name) VALUES (%s,'Bridge House') RETURNING id", (org,)).fetchone()
+    phase = db.execute("INSERT INTO phases(org_id,name) VALUES (%s,'Rough-in') RETURNING id", (org,)).fetchone()
+    second = job["id"], phase["id"]
+    db.execute("INSERT INTO job_phases(org_id,job_id,phase_id) VALUES (%s,%s,%s)", (org, *second))
+    changed = {**seed, "job_id": second[0], "phase_id": second[1]}
+    entry(db, changed, "2024-11-03 06:00Z", "2024-11-03 07:00Z")
+    for path in (GROUPED, ITEMIZED):
+        assert pairs(path) == {("Old site", "Old phase"): first, ("Bridge House", "Rough-in"): second}

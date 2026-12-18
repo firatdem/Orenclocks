@@ -1,8 +1,10 @@
 # Orenclocks operator guide
 
-Run these commands on the chosen host from a trusted checkout. This path uses Python 3.10+ with its standard library, Docker Engine with Linux containers and the Docker Compose plugin with `--wait` support. Use `python3` or `py -3` in place of `python` if appropriate. The first build needs registry and Python package downloads. Running the clock requires only the app and PostgreSQL.
+Run these commands on the chosen host from a trusted checkout. This path uses Python 3.10+ with its standard library, Docker Engine with Linux containers and the Docker Compose plugin with `--wait` support. Use `python3` or `py -3` in place of `python` if appropriate. Use current BuildKit with Dockerfile 1.6 or later. The first build downloads pinned Docker images, signed Debian package updates, Python packages and the checksum-pinned [gosu 1.20 source](https://github.com/tianon/gosu/tree/1.20) and its Go modules. Allow extra disk space for the build cache. The database target compiles the existing privilege-drop helper with a current Go toolchain and preserves PostgreSQL 17 on Debian Bookworm. Running the clock requires only the app and PostgreSQL.
 
 For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
+
+The private source candidate is `v0.4.0-rc.1`. Before running a Git checkout, compare `git rev-parse HEAD` and `git rev-parse 'v0.4.0-rc.1^{commit}'` with the trusted full commit ID supplied by the maintainer. Record that ID with the installation and every backup. Use the same revision for manual and agent installs. Before public release, the maintainer should select the exact tested release tag and publish its commit ID in the release notes.
 
 ## Inspect before changing anything
 
@@ -49,11 +51,21 @@ python ops/clock.py up
 python ops/clock.py verify
 ```
 
-1. Initialization writes a new `.env` exclusively. It generates a unique project ID, separate random database passwords and a signing key. To select a different port, append `--port 8010` to the init command. The default is 8000.
+1. Initialization writes a new `.env` exclusively. It generates a unique project ID, separate random database passwords and a signing key. To select a different port, append `--port 8010` to the init command. The default is 8000. Keep the six generated settings in their original unquoted form. `config-check` checks the project, port and cookie mode, verifies three distinct 64-character lowercase hexadecimal secrets and validates the Compose file quietly. Unknown and duplicate settings fail.
 2. Store an encrypted copy of `.env` separately from the database dump. Restrict file access to the operator. On Windows check the folder ACL explicitly. Keep the checkout outside shared folders. Anyone controlling Docker can read container environment variables. Avoid unredacted `docker inspect`, Compose config output, shell tracing and screenshots of secrets.
 3. Database startup initializes an empty PostgreSQL 17 volume, the `btree_gist` extension and a non-superuser application role. The database has no published port. The role owns application tables for migrations. Protect it accordingly.
-4. Migration builds the image and runs explicit versioned SQL. The app never migrates at startup. The owner runs first-admin setup in an interactive terminal and enters the requested organization, IANA time zone and credentials privately. Use `python ops/clock.py reset-password` for operator-assisted recovery.
-5. Open [the local app](http://127.0.0.1:8000/) on the same host. HTTP here is for a local trial. A phone on the LAN cannot reach this loopback listener. For remote use choose production mode.
+4. Migration builds the image and runs explicit versioned SQL. The app never migrates at startup. The owner runs first-admin setup in an interactive terminal and enters the requested organization, IANA time zone and credentials privately.
+5. After `verify` passes, open [the local app](http://127.0.0.1:8000/) on the same host, substituting the configured port if needed. Sign in as the owner and confirm the organization and time zone. HTTP here is for a local trial. A phone on the LAN cannot reach this loopback listener. For remote use choose production mode.
+
+## Passwords and shared devices
+
+The first administrator chooses a personal password in `create-admin` and can use the clock immediately. For accounts created in **Setup**, give each person a unique temporary password privately. Administrative resets, including the host command `python ops/clock.py reset-password`, revoke the affected account’s sessions and set a temporary password. Run that command only in a private interactive terminal.
+
+At the next sign-in, the person enters the temporary password as the current password and chooses a different personal password of 12–128 characters. They must finish this step before using the clock, reports or administration. To change a personal password later, including the owner’s, open **Time clock → Change password**. A successful change signs the person out on every device. Sign in again with the new password. Keep credentials out of logs, tickets and agent conversations.
+
+The screen locks after 15 minutes without input. The server separately expires sessions after 15 minutes without authenticated requests, with a maximum lifetime of 14 days. An open shift continues during a screen lock or sign-out.
+
+Use separate device or browser profiles on shared equipment. Pending request references and personal punch details can survive sign-out in browser storage. Resolve uncertain actions before clearing storage or handing over a profile. Choose **Sign out** when finished. If server sign-out is unconfirmed, keep the device locked and under your control. Reconnect, sign in again in the same profile to replace the prior session and confirm a successful sign-out.
 
 ## Production behind HTTPS
 
@@ -69,15 +81,16 @@ clock.example.org {
 }
 ```
 
-Test HTTPS from a second device. Check the certificate, both health endpoints, sign-in, session cookie attributes, sign-out and one authorized workflow. A passing local health probe alone cannot verify the proxy, TLS or cookie policy.
+Before accepting real records, test the intended HTTPS domain on a physical iPhone and Android phone. Check the certificate chain and hostname, HTTP redirect, both health endpoints and the session cookie’s Secure, HttpOnly and SameSite=Strict flags. Keep cookie values private. On an approved disposable installation with the same proxy configuration, complete the workflow below on each phone, background and reopen the browser, then sign out. Record the browser and OS versions, failures and any devices still untested. A passing local probe alone cannot verify the proxy, TLS or cookie policy.
 
 ## Acceptance checks
 
 | Command or check | Evidence to record |
 | --- | --- |
 | `python ops/clock.py test` | Test summary against a new PostgreSQL project with temporary storage and no installed database connection |
-| `python ops/clock.py verify` | Schema readiness and local HTTP 200 for both `/health/live` and `/health/ready` |
-| Phone or browser on a disposable installation | Create fictional job and phases, sign in as worker, clock in, switch phase, clock out, review grouped totals |
+| `python ops/clock.py verify` | One running app in this Compose project, the configured loopback binding, current schema, an active organization administrator and HTTP 200 with the expected JSON status for `/health/live` and `/health/ready` |
+| Phone or browser on a disposable installation | Create a fictional worker, job and phases. Replace the worker’s temporary password, sign in again, clock in, switch phase and clock out. Confirm both phase totals and entry history as an administrator |
+| Shared-device trial with fictional data | Check idle lock, reauthentication and sign-out. Interrupt connectivity during sign-out. Confirm that private views stay hidden on reload, then reconnect and confirm server sign-out |
 | `python ops/clock.py stop` then `python ops/clock.py up` and `verify` | Existing records and status remain after restart. Schedule downtime first |
 | Backup and isolated restore below | Archive validated against a fresh database, expected row counts and schema |
 
@@ -90,13 +103,22 @@ python ops/clock.py backup
 python ops/clock.py restore-test backups/REPLACE_WITH_ARCHIVE.dump
 ```
 
-Use the file path reported by a **successful** backup. The PostgreSQL custom-format archive includes private employee data, password hashes, receipts and audit history. It excludes active sessions, the recovery generation, host configuration and database role credentials. Treat it as a secret. Schedule backups on the host, for example nightly and before each upgrade. Encrypt and copy successful dumps off-host, monitor failures and periodically test restoration. Select a retention period and frequency based on how much data the owner can afford to lose.
+Use the file path reported by a **successful** backup. The PostgreSQL custom-format archive includes private employee data, password hashes, receipts and audit history. It excludes active sessions, the recovery generation, host configuration and database role credentials. Treat it as a secret.
 
 Only restore trusted dumps. A database archive can execute SQL. The isolated test restores under the app role in a separate project with fresh credentials, checks tables and runs the app's schema check. Compare reported counts with expectations. This checks schema compatibility and readability. It does not exercise replay of the original signed requests.
 
-The current `restore-test` rehearses pending migrations inside its disposable project. This includes archives from schema 004. A real `restore-new` requires the explicit migration step before startup when the archive is older. Both commands clear sessions and rotate the recovery identifier if the archive has migration 004. On earlier schemas migration 004 creates it. Never copy an old generation into a recovered system. If you use an external snapshot restore, keep ingress closed, invalidate sessions and rotate the singleton generation before allowing writes.
+### Schedule and rehearse backups
 
-When an old pending action still has its receipt, an authorized retry can replay that result. If the receipt was lost in recovery, a stale request returns 409 `generation_changed` even if the database reused the same entry ID. Check the worker's actual entries and the recovery point. Discard the old retry only after reconciliation. Never replace its generation with the new one.
+1. Agree on the maximum acceptable data loss, time to recover, retention period and operator responsible for alerts. Use the host scheduler to run `python ops/clock.py backup` from the persistent checkout with the intended Docker context, for example nightly and before each upgrade. Set absolute paths to the interpreter and script. Prevent overlapping runs.
+2. Dry-run the schedule on a disposable installation with fictional records. Trigger one backup as the scheduler account. This creates a real dump. Verify the exit status, file permissions and timestamp, then run `restore-test` on that exact file. Check that a failed run alerts the operator without sending raw output or credentials.
+3. Encrypt successful archives and copy them to approved off-host storage. Keep the encrypted configuration backup separately. Verify the copy before applying any retention policy. Monitor the latest successful backup time, transfer failures and free space.
+4. Periodically retrieve a trusted copy from off-host storage. Decrypt it in a protected directory for an isolated restore. Rehearse the full recovery procedure on an approved separate host with ingress closed. Confirm sign-in, compare records and totals privately, check that old sessions are invalid and record the recovery time.
+
+### Restore an installation
+
+The current `restore-test` rehearses pending migrations inside its disposable project, including upgrades from schemas 003, 004 and 005. A real `restore-new` requires the explicit migration step before startup when the archive is older. Both commands clear sessions and rotate the recovery identifier if the archive has migration 004. On earlier schemas migration 004 creates it. Never copy an old generation into a recovered system. If you use an external snapshot restore, keep ingress closed, invalidate sessions and rotate the singleton generation before allowing writes.
+
+An authorized personal punch retry can replay a surviving receipt. A stale punch with no surviving receipt returns 409 `generation_changed` even if the database reused the same entry ID. Never replace the original generation with the new one. For assisted or setup changes, **Check and cancel if missing** checks the restored records without sending the form again. A missing receipt could mean the change happened after the backup. Compare the worker’s actual entries and any records on the preserved source before making a new change.
 
 **Recovery to a fresh host** requires owner approval. Keep the original host and volume intact. Use the same application revision as the archive, choose the appropriate mode and start a fresh, empty installation without running migrations first.
 
@@ -104,6 +126,7 @@ Transfer the encrypted backup of the original `.env` through the owner's secure 
 
 ```sh
 python ops/clock.py init --production --recover-config /private/original.env
+python ops/clock.py config-check
 python ops/clock.py db-up
 python ops/clock.py restore-new backups/REPLACE_WITH_ARCHIVE.dump --confirm-empty
 python ops/clock.py migrate
@@ -116,6 +139,13 @@ The recovery command refuses a destination with public tables and never drops ob
 If the original signing key is unavailable, stop and review pending actions with the owner. The stored request fingerprints use this key. A new key makes an otherwise identical request fail with HTTP 409 for a mismatched key. The old receipt remains and its key cannot be reused. Do not resubmit pending actions under new keys without reconciling them first.
 
 ## Upgrade and rollback
+
+**Migration 006 and v0.4 clients**
+
+- Review unconfirmed requests before the maintenance window. Close open forms and ask everyone to reload after the upgrade. Migration 006 invalidates all earlier sessions. It preserves existing passwords, account roles and time entries, including open shifts. Existing users keep their personal passwords. New accounts created in Setup and subsequent resets use the [temporary password flow](#passwords-and-shared-devices).
+- Rehearse the pre-upgrade archive with `restore-test` from the candidate checkout. Keep the current installation on its original project and volume. Check the six generated configuration settings with `config-check` before migration. Resolve any validation failure against the protected original.
+- After the upgrade, confirm that an old session cannot access crew records, sign in again and compare current shifts and totals. On a disposable installation, test temporary password replacement, personal password changes and idle lock. API clients must handle `password_change_required` and reauthenticate after expiry or password changes.
+- The v0.3 app requires schema 005. For rollback after 006, preserve the upgraded volume and recover the verified **pre-upgrade** archive using the v0.3 checkout in a fresh project. Reconcile later time entries, password changes, permissions and outstanding requests before reopening access. Never remove migration rows or reuse the upgraded volume with the older app.
 
 **Migration 005 and v0.3 clients**
 
@@ -133,6 +163,8 @@ The v0.2 app requires schema 004 and will reject schema 005. If rollback is need
 **Before migration 003**, review existing Manager accounts. They will appear as Supervisor and gain permission to add phases to existing jobs and clock workers in and out. Job creation stays with administrators.
 
 Earlier versions could leave an inactive account with an open shift. Migration 003 checks all existing rows and rolls back if it finds one. Keep the old checkout and backup. Use that revision's **Reports → Crew entries** for a period covering the start of the shift. Record the verified end time with a correction and reason, or reactivate the account only if it should still be active. Never invent a closing time. Retry the upgrade after reconciliation. The new stored column can rewrite the time entries table, so allow space and a maintenance window.
+
+### Run the upgrade
 
 1. Record the installed revision and image identifiers, current project ID and PostgreSQL major version. Keep the previous checkout and image available. Read migration notes and rehearse with a restored copy.
 2. Schedule downtime and block writes at the proxy. Take a final backup and run `restore-test` with the old revision. Stop the old stack with `python ops/clock.py stop`.
@@ -152,10 +184,15 @@ Compose uses Docker’s local driver for the app with three files of up to 10 MB
 | Symptom | First check |
 | --- | --- |
 | Docker unavailable | Confirm local context, engine status, Compose plugin and permission to use the socket |
+| Configuration rejected | Compare the six generated settings with the original in private. Check for duplicate names, extra settings or truncated values. Keep the project ID and secrets intact |
+| Verification cannot find an active administrator | Complete `create-admin` if bootstrap was skipped on a fresh installation. For an existing system inspect the recovery state before acting |
+| Verification reports a different listener | Check the Docker context and running app for this project. Confirm the loopback port agrees with the original configuration. A 200 response alone cannot establish which service replied |
 | Port occupied | Pick a free loopback port. Adjust only `ORENCLOCKS_PORT` and the proxy upstream |
 | Database unhealthy | Check volume identity, space, initialization and the original credentials. Regenerating a password in `.env` cannot rotate an existing DB role |
 | Schema check fails | Confirm the revision, migration history and extension. Back up before applying outstanding migrations |
 | Sign-in or writes fail | Check host, origin, scheme, cookie security, CSRF token and system clock |
+| Unconfirmed time or setup change | Review current records. **Retry same request** can apply a personal punch now if the original never arrived. **Check and cancel if missing** preserves a recorded result and cancels a missing request so a delayed copy cannot apply |
+| Damaged saved request | Check its outcome if the key is readable. Otherwise reconcile with an administrator before removing only the damaged copy. Removing local data cannot cancel a delayed request |
 | App will not start | Inspect `python ops/clock.py logs` locally. Redact sensitive details before sharing diagnostics |
 
 For routine shutdown use `python ops/clock.py stop`. Preserve the named volume and `.env`. Avoid volume-removal and global cleanup commands on the host.

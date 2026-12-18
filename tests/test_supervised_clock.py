@@ -1,6 +1,7 @@
 """Live punches on behalf of a crew member and protection against stranded shifts."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
 
@@ -119,7 +120,8 @@ def test_target_promotion_revokes_supervised_punch_replay(app, seed):
 def test_reports_cannot_bypass_live_clock_permissions(app, seed):
     admin, manager = signed_in(app, "admin"), signed_in(app, "manager")
     entry = send(admin, "/api/clock-in", pair(seed)).json["entry"]
-    listing = "/api/management/entries?start=2000-01-01&end=2100-01-01"
+    day = datetime.fromisoformat(entry["started_at"]).date()
+    listing = f"/api/management/entries?start={day - timedelta(days=1)}&end={day + timedelta(days=2)}"
     assert manager.get(listing).json["entries"][0]["can_revise"] is False
     assert admin.get(listing).json["entries"][0]["can_revise"] is True
     path = f"/api/entries/{entry['id']}"

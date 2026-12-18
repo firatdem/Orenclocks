@@ -62,8 +62,10 @@ export function management({ get, write, reload, run }) {
   onSubmit("audit-period", reload);
   onSubmit("period", reload);
   $("period").oninput = () => {
+    $("report-pages").hidden = true;
     $("download").hidden = $("missed").hidden = $("itemized").hidden = true;
   };
+  let settings;
   const zone = $("organization").elements.timezone;
   zone.oninput = () => zone.setCustomValidity("");
   onSubmit("organization", data => {
@@ -75,7 +77,15 @@ export function management({ get, write, reload, run }) {
       zone.reportValidity();
       return;
     }
-    write("Organization", "admin/organization", data, "PATCH");
+    const changes = {};
+    const expected = {};
+    for (const field of ["name", "timezone"]) {
+      if (data[field] === settings[field]) continue;
+      changes[field] = data[field];
+      expected[field] = settings[field];
+    }
+    if (Object.keys(changes).length)
+      write("Organization", "admin/organization", { ...changes, expected }, "PATCH");
   });
   onSubmit("job", data => write("Job", "admin/jobs", data));
   onSubmit("phase", data => write("Phase", "admin/phases", data));
@@ -211,12 +221,18 @@ export function management({ get, write, reload, run }) {
     return choices;
   }
 
-  async function reports(user) {
+  async function reports(user, cursors = []) {
     const bounds = await filters($("period"), user.timezone);
     const query = "?" + new URLSearchParams(bounds);
-    const [{ rows, entries, timezone, as_of, workers, summary }, { jobs }] = await Promise.all([
-      get("management/entries" + query), get("catalog")
+    const before = cursors.length ? "&before=" + cursors.at(-1) : "";
+    const [{ rows, entries, timezone, as_of, workers, summary, next_before }, { jobs }] = await Promise.all([
+      get("management/entries" + query + before), get("catalog")
     ]);
+    if (timezone !== user.timezone) {
+      clearResults("reports");
+      $("bounds").textContent = "The organization time zone changed. Refresh to run the report again.";
+      return;
+    }
     workerOptions($("period").elements.worker_id, workers, bounds.worker_id);
     const { worker, total_hours, entry_count, distinct_workers, open_count } = summary;
     const who = element("div");
@@ -246,6 +262,25 @@ export function management({ get, write, reload, run }) {
     $("crew").replaceChildren(...entries.map(entry =>
       entryRow(entry, timezone, row => entryForm(jobs, timezone, { entry: row }), viewer.timeline)));
     if (!entries.length) $("crew").append(element("li", "No entries for these dates.", "subtle"));
+    function turnPage(next) {
+      run(async () => {
+        try {
+          await reports(user, next);
+        } catch (error) {
+          if (error.code === "invalid_before") clearResults("reports");
+          throw error;
+        }
+        if (!$("crew").childElementCount) return;
+        $("entry-heading").focus();
+        $("entry-heading").scrollIntoView({ block: "start" });
+      });
+    }
+    $("report-pages").hidden = !next_before && !cursors.length;
+    $("previous-entries").disabled = !cursors.length;
+    $("next-entries").disabled = !next_before;
+    $("page-count").textContent = "Page " + (cursors.length + 1) + " · " + entries.length + " shown";
+    $("previous-entries").onclick = () => turnPage(cursors.slice(0, -1));
+    $("next-entries").onclick = () => turnPage([...cursors, next_before]);
   }
 
   function editUser(account, self) {
@@ -256,6 +291,7 @@ export function management({ get, write, reload, run }) {
     form.elements.display_name.value = account.display_name;
     form.elements.role.value = account.role;
     form.elements.role.disabled = self;
+    form.elements.password.disabled = form.elements.password.parentElement.hidden = self;
     onSubmit("account-settings", data => {
       const changes = {};
       if (data.display_name !== account.display_name) changes.display_name = data.display_name;
@@ -274,6 +310,7 @@ export function management({ get, write, reload, run }) {
     const [{ jobs }, { phases }, { users }, { job_phases }] = await Promise.all(
       ["jobs", "phases", "users", "job-phases"].map(kind => get("admin/" + kind)));
     for (const form of $("setup").querySelectorAll("form")) form.reset();
+    settings = { name: user.organization, timezone: user.timezone };
     $("organization").elements.name.value = user.organization;
     zone.setCustomValidity("");
     $("organization").elements.timezone.value = user.timezone;
@@ -321,9 +358,13 @@ export function management({ get, write, reload, run }) {
     }
     $("missed").onclick = null;
     $("missed").hidden = true;
+    $("report-pages").hidden = true;
+    $("page-count").textContent = "";
+    $("previous-entries").onclick = $("next-entries").onclick = null;
   }
 
   function reset() {
+    settings = null;
     board.reset();
     viewer.clear();
     clearResults("reports");

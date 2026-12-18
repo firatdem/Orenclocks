@@ -1,0 +1,10 @@
+{
+  "name": "orenclocks-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/browser.cjs",
+    "browser:install": "playwright install chromium"
+  },
+  "engines": { "node": ">=22" },
+  "devDependencies": { "playwright": "1.62.1" }
+}

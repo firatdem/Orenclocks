@@ -11,7 +11,7 @@ Orenclocks is a self-hosted time clock for small crews. Workers choose a job and
 
 *The same shift on the crew board and Sam’s phone. All records shown are fictional.*
 
-One installation serves one organization. Flask and PostgreSQL run without a hosted account, AI service or external runtime API. This pre-release has been tested locally with Docker Compose. See the [verification record](docs/verification.md) for coverage and remaining checks.
+One installation serves one organization. Flask and PostgreSQL run without a hosted account, AI service or external runtime API. The [v0.4.0-rc.1 release candidate](CHANGELOG.md) has been tested locally with Docker Compose. Use fictional data until you validate a deployment. Review [open container findings](docs/verification.md#container-findings) before internet exposure. Report sensitive issues [privately](SECURITY.md). See the [verification record](docs/verification.md) for coverage and remaining checks.
 
 ## Who can do what
 
@@ -22,7 +22,7 @@ One installation serves one organization. Flask and PostgreSQL run without a hos
 - **Time corrections** let supervisors add, correct or void time for workers only. An administrator handles adjustments for supervisors and administrators. Check the worker number, pick dates and times in the organization's zone and give a reason. The original entry stays in the audit history.
 - **Admins** create jobs in **Setup**, manage assignments and accounts, and can clock other team members in or out. Close or correct any open shift before disabling an account.
 
-**Upgrading to v0.3?** Read the [migration and recovery notes](docs/deployment.md#upgrade-and-rollback) before restarting. Migration 005 adds indexes for history. The [request log guide](docs/deployment.md#request-logs) explains how to trace a server error. Refresh open tabs after the upgrade.
+**Upgrading to v0.4?** Read the [migration and recovery notes](docs/deployment.md#upgrade-and-rollback) before restarting. Migration 006 signs everyone out. Existing accounts keep their passwords. The [request log guide](docs/deployment.md#request-logs) explains how to trace a server error. Refresh open tabs after the upgrade.
 
 ## What happens during a shift
 
@@ -40,7 +40,8 @@ Suppose Sam's phone lost the 8 a.m. response and Sam clocked out on another devi
 Paste this into a coding agent with access to the repository and a terminal on your computer.
 
 ```text
-Install https://github.com/firatdem/Orenclocks on this computer for local use.
+Install tag v0.4.0-rc.1 of https://github.com/firatdem/Orenclocks locally.
+Check the tag, record the commit and stop if the revision cannot be verified.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 ```
@@ -49,13 +50,14 @@ The agent handles the setup commands. You enter the first administrator details 
 
 ## Install manually
 
-Start in a persistent directory on the computer that will run Orenclocks. You need Git or a source archive, Python 3.10+, Docker with Linux containers and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. If an installation already exists, follow the [operator guide](docs/deployment.md) before making changes.
+Start in a persistent directory on the computer that will run Orenclocks. You need Git or a source archive, Python 3.10+, Docker with Linux containers and current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. If an installation already exists, follow the [operator guide](docs/deployment.md) before making changes.
 
 Clone the repository or open the extracted folder containing `compose.yaml`.
 
 ```sh
-git clone https://github.com/firatdem/Orenclocks.git
+git clone --branch v0.4.0-rc.1 --single-branch https://github.com/firatdem/Orenclocks.git
 cd Orenclocks
+git rev-parse HEAD
 ```
 
 For a fresh local installation, initialize the configuration and database. If port 8000 is busy, append `--port 8010` to the first command and use that port below.
@@ -80,18 +82,19 @@ python ops/clock.py up
 python ops/clock.py verify
 ```
 
-Look for these three lines, then sign in at [http://127.0.0.1:8000](http://127.0.0.1:8000). Only this computer can reach the local installation. Remote phones require [production HTTPS setup](docs/deployment.md#production-behind-https).
+Look for these checks, then sign in at [http://127.0.0.1:8000](http://127.0.0.1:8000). Only this computer can reach the local installation. Remote phones require [production HTTPS setup](docs/deployment.md#production-behind-https).
 
 ```text
 Database and migrations ready.
-GET /health/live returned 200
-GET /health/ready returned 200
+Verified the project binding and an active organization administrator.
+GET /health/live returned 200 with the expected status.
+GET /health/ready returned 200 with the expected status.
 ```
 
 ### Try a shift with fictional data
 
 1. In **Setup**, add a job, two phases and an account with the worker role. Allow both phases on the job.
-2. In a separate browser profile, sign in as the worker. Choose the job and first phase, then clock in. As administrator, refresh **Crew** to see the assignment.
+2. In a separate browser profile, sign in as the worker. Replace the temporary password and sign back in. Choose the job and first phase, then clock in. As administrator, refresh **Crew** to see the assignment.
 3. Change phase, then clock out. Spend at least a minute on each phase so the hours are visible when rounded to two decimals.
 4. In **Reports**, include today by choosing tomorrow as the exclusive end. Confirm two rows. The summary CSV uses the same period.
 
@@ -113,6 +116,8 @@ To stop, run `python ops/clock.py stop`. Run `python ops/clock.py up` to restart
 | [Verification record](docs/verification.md) | What was checked and what still depends on an operator |
 | [Deployment and recovery](docs/deployment.md) | Fresh install, TLS, backups, upgrades, rollback and troubleshooting |
 | [Agent instructions](AGENTS.md) and [copyable prompt](docs/operator-prompt.md) | The same deployment path with an agent |
+
+See [Contributing](CONTRIBUTING.md) to run the Docker and browser suites, [Security](SECURITY.md) for reporting and [Release preparation](docs/release.md) for maintainer checks.
 
 The browser client lives in `orenclocks/templates` and `orenclocks/static`. HTTP handlers in `orenclocks/http` call business services in `orenclocks/services`. SQL access lives in `orenclocks/repositories` and `orenclocks/db.py`. Apply versioned SQL in `migrations` explicitly. The test suite uses real PostgreSQL.
 

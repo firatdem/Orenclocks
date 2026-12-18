@@ -1,4 +1,25 @@
-FROM python:3.12-slim AS base
+# Build the existing privilege-drop helper with a patched Go standard library.
+# Only its executable and license go into the database image.
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS gosu
+WORKDIR /src
+ADD --checksum=sha256:207a2045e890d3ca3326027c5f585733085960b401a49dbc00e3bb628c054cf8 https://codeload.github.com/tianon/gosu/tar.gz/refs/tags/1.20 /src/gosu.tar.gz
+RUN tar xzf gosu.tar.gz --strip-components=1 && \
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -o /gosu .
+
+# Retain the PostgreSQL major version and Debian family on existing volumes.
+FROM postgres:17-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85 AS database
+COPY --from=gosu /gosu /usr/local/bin/gosu
+COPY --from=gosu /src/LICENSE /usr/local/share/doc/gosu/LICENSE
+RUN set -eu; gosu postgres true; apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade \
+      libpam-modules libpam-modules-bin libpam-runtime libpam0g login passwd zlib1g; \
+    rm -rf /var/lib/apt/lists/*
+
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
+RUN set -eu; apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --only-upgrade \
+      libc-bin libc6 libssl3t64 libzstd1 login.defs openssl openssl-provider-legacy passwd; \
+    rm -rf /var/lib/apt/lists/*
 
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 ENV PYTHONDONTWRITEBYTECODE=1 \

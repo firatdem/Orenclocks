@@ -21,9 +21,18 @@ def create_app(config=None):
     if not app.config["DATABASE_URL"] or len(app.config["SECRET_KEY"] or "") < 32:
         raise RuntimeError("Configure DATABASE_URL and a random SECRET_KEY of at least 32 characters.")
 
-    from orenclocks.http import audit, auth, board, clock, exports, management, phases
+    from orenclocks.http import (
+        actions,
+        audit,
+        auth,
+        board,
+        clock,
+        exports,
+        management,
+        phases,
+    )
 
-    for module in (audit, auth, board, clock, exports, management, phases):
+    for module in (actions, audit, auth, board, clock, exports, management, phases):
         app.register_blueprint(module.bp)
 
     observability.init_app(app)

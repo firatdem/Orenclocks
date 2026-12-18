@@ -2,7 +2,9 @@
 # This file never attaches the installation's database volume or opens a host port.
 services:
   db:
-    image: postgres:17-bookworm
+    build:
+      context: .
+      target: database
     environment:
       POSTGRES_DB: orenclocks
       POSTGRES_PASSWORD: ${CHECK_DB_ADMIN_PASSWORD:?Run through ops/clock.py}

@@ -23,7 +23,7 @@
         <a href="/setup" data-page="setup" hidden>Setup</a>
       </nav>
       <div class="account" id="account" hidden>
-        <span id="person"></span>
+        <button class="quiet" id="person" title="Change password" aria-label="Change password"></button>
         <button class="quiet" id="logout">Sign out</button>
       </div>
     </div>
@@ -47,6 +47,18 @@
         <svg class="dial" id="device-dial" viewBox="-100 -100 200 200"></svg>
         <div class="device-label"><span>Local time</span><time id="device-time"></time></div>
       </div>
+    </section>
+    <section class="stack card pad" id="security" aria-labelledby="security-title" hidden>
+      <h1 id="security-title">Change password</h1>
+      <p id="password-help"></p>
+      <form id="password-form" class="stack" method="post">
+        <label>Current password<input type="password" name="current_password" autocomplete="current-password" required maxlength="128"></label>
+        <label>New password<input type="password" name="new_password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        <label>Repeat new password<input type="password" name="confirm_password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        <p class="subtle">Use 12 to 128 characters. Saving signs you out on every device.</p>
+        <button class="primary">Change password and sign out</button>
+        <button id="cancel-password" type="button" class="outline">Cancel</button>
+      </form>
     </section>
     <div id="workspace" hidden>
       <div class="page-head row">
@@ -95,6 +107,7 @@
         <div class="card history">
           <h2 class="pad">My recent entries</h2>
           <ul class="entries" id="entries"></ul>
+          <button class="quiet" id="password-link">Change password</button>
         </div>
       </section>
       <section class="stack" id="board" aria-label="Crew" hidden>
@@ -169,8 +182,13 @@
           </div>
         </div>
         <div class="card">
-          <h2 class="pad" id="entry-heading">Crew entries</h2>
+          <h2 class="pad" id="entry-heading" tabindex="-1">Crew entries</h2>
           <ul class="entries" id="crew"></ul>
+          <div class="line" id="report-pages" hidden>
+            <button class="outline" id="previous-entries">Previous entries</button>
+            <span class="subtle" id="page-count" aria-live="polite"></span>
+            <button class="outline" id="next-entries">Next entries</button>
+          </div>
         </div>
       </section>
       <section class="stack" id="audit" aria-label="History" hidden>
@@ -249,10 +267,11 @@
                 <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
             </div>
             <div class="line">
-              <label>Password<input type="password" name="password" required minlength="12" maxlength="128"
+              <label>Temporary password<input type="password" name="password" required minlength="12" maxlength="128"
                 placeholder="12 or more characters" autocomplete="new-password"></label>
               <button class="primary">Create user</button>
             </div>
+            <p class="subtle">Share the temporary password privately. Each person must choose a new one before using the clock.</p>
           </form>
           <ul id="users"></ul>
         </div>
@@ -331,9 +350,9 @@
       <label>Display name<input name="display_name" required maxlength="100"></label>
       <label>Role<select name="role"><option value="worker">Worker</option>
         <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
-      <label>New password (optional)<input type="password" name="password" minlength="12" maxlength="128"
+      <label>Reset temporary password (optional)<input type="password" name="password" minlength="12" maxlength="128"
         autocomplete="new-password" placeholder="Leave empty to keep the password"></label>
-      <p class="subtle">Changing a password or role signs this person out on all devices.</p>
+      <p class="subtle">A reset signs the user out everywhere and requires a new password at sign-in.</p>
       <div class="line">
         <button class="primary">Save changes</button>
         <button class="quiet" id="cancel-user" type="button">Cancel</button>

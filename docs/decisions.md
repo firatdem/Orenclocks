@@ -18,7 +18,7 @@ This requires root-path hosting and separate TLS configuration. Revisit when an 
 
 ## 3. Local accounts and authority
 
-Long-lived role claims can survive permission changes. Use random opaque cookies with hashed database tokens, active-account checks, CSRF protection and server-side revocation. For a mutation, lock the actor first, then re-read and lock the session before claiming a key. This prevents a queued action from replaying after a concurrent revocation.
+Long-lived role claims can survive permission changes. Use random opaque cookies with hashed database tokens, active-account checks, CSRF protection and server-side revocation. For a business write, lock the actor first, then re-read and lock the session before claiming a key. This prevents a queued action from replaying after a concurrent revocation.
 
 Each request needs a database lookup. Concurrent writes for one actor queue. Review connection pooling or an identity provider if authentication load or account provisioning becomes a burden.
 
@@ -38,7 +38,7 @@ Retrying an earlier conflict after conditions change can create unintended paid 
 
 A new action after a conflict needs a new key. Full responses expire after 90 days. Keep tombstones indefinitely, which requires capacity monitoring and the original signing key during recovery. Review retention with operators as usage grows. Recovery from a backup cannot restore keys committed after the backup point. Reconcile those actions before allowing manual retries.
 
-[Action service](../orenclocks/services/actions.py) · [Receipt queries](../orenclocks/repositories/receipts.py) · [Retry UI](../orenclocks/static/app.js) · [Duplicate, expiry, lost-response and commit tests](../tests/test_clock.py)
+[Action service](../orenclocks/services/actions.py) · [Receipt queries](../orenclocks/repositories/receipts.py) · [Retry UI](../orenclocks/static/pending.js) · [Duplicate, expiry, lost-response and commit tests](../tests/test_clock.py)
 
 ## 6. Corrections and audit integrity
 
@@ -52,7 +52,7 @@ This grows history and requires explicit exclusion of voids. The trigger prevent
 
 Splitting time by overlap is useful for daily allocation. Costing uses the full duration of a completed, valid entry in the period where it started. Convert both local date boundaries separately, then compare UTC instants. Group by stable job and phase IDs and sum elapsed durations before rounding. CSV uses the same query.
 
-Overnight work stays in the starting period. A time zone change can move prior work between reports. Revisit with a separate, explicitly labeled overlap report if daily allocation becomes a requirement. Review the period size if the unpaginated crew list becomes large.
+Overnight work stays in the starting period. A time zone change can move prior work between reports. Revisit with a separate, explicitly labeled overlap report if daily allocation becomes a requirement.
 
 [Report service](../orenclocks/services/management.py) · [Report SQL](../orenclocks/repositories/management.py) · [Export](../orenclocks/http/exports.py) · [Boundary tests](../tests/test_management.py)
 
@@ -114,7 +114,7 @@ Generation survives ordinary restarts. The supported restore procedure generates
 
 ## 15. Consistent report and session reads
 
-Parallel requests could show totals that disagreed with the visible records. One read-only repeatable-read transaction now supplies the displayed rows, details and organization zone. CSV intentionally runs a fresh query at download. A long report holds a snapshot and returns all details. Revisit if reports require pagination or immutable exports.
+Parallel requests could show totals that disagreed with the visible records. One read-only repeatable-read transaction supplies each detail page, its whole-period totals and the organization zone. Changing pages or downloading a CSV starts a new snapshot, so intervening corrections can change totals. Revisit if operators need immutable exports.
 
 Changing accounts in another tab invalidates the current browser session's outstanding requests. A previously loaded tab also supplies its session token check on API reads. Unrecognized errors retain pending requests even when an intermediary returns a plausible conflict. Maintaining a list of known errors costs additional client work whenever the API changes. Revisit if the protocol gains an explicit response type for all validation failures.
 
@@ -128,7 +128,7 @@ A corrected entry receives a new ID and a void disappears from reports. A list f
 
 ## 17. Individual hours and exports
 
-Summing phase rows can double-count people and compound rounding. The database narrows entries by worker before grouping and computes the summary from elapsed seconds in the same snapshot. The crew CSV retains its original columns. Individual exports add identity and an optional itemized download with local offsets. A download can differ after another correction, and exports are held in memory. Revisit for signed period closes or high-volume exports.
+Summing phase rows can double-count people and compound rounding. The database narrows entries by worker before grouping and computes the summary from elapsed seconds in the same snapshot. Individual exports add identity and an optional itemized download with local offsets. Both CSV formats append stable job and phase IDs so a rename or reused label cannot confuse historical joins. Importers that expect an exact column count need an update. Revisit if customers need a versioned interchange format.
 
 [Queries](../orenclocks/repositories/management.py) · [Downloads](../orenclocks/http/exports.py) · [Worker report tests](../tests/test_worker_reports.py)
 
@@ -137,3 +137,49 @@ Summing phase rows can double-count people and compound rounding. The database n
 A failed request needs a traceable reference even when no business action commits. Full access logs could include personal data, and using the audit table for request telemetry would tie troubleshooting to database availability. Each Flask response carries a fresh request ID. Bounded JSON fields on stderr connect it to the route, actor, outcome, timing and replay status. Diagnostic write failures leave the response intact. Rotation limits local retention, and a sanitized code alone may be insufficient for debugging. Revisit when operators need cross-host correlation or a longer retention policy.
 
 [Request hooks](../orenclocks/observability.py) · [Container settings](../compose.yaml) · [Logging tests](../tests/test_observability.py)
+
+## 19. Personal passwords
+
+An administrator who sets a permanent password could continue signing in as a worker. New accounts and administrative or operator resets use temporary passwords. These sessions can inspect their own session, change the password or sign out. The first owner chooses a personal password at bootstrap. Existing users keep their passwords on upgrade.
+
+Changing a password requires the current one and a different replacement. The server limits failed attempts. A successful change updates the password, records an audit event and revokes that user's sessions in one transaction. The user must sign in again on each device. Revisit if installations need invitations or an external identity provider.
+
+[Migration](../migrations/006_passwords.sql) · [Access checks](../orenclocks/http/auth.py) · [Password changes](../orenclocks/services/auth.py) · [Rotation and concurrency tests](../tests/test_passwords.py) · [Operator reset test](../tests/test_routing.py)
+
+## 20. Shared screens and session expiry
+
+Waiting for a logout reply left reports and notes visible during an outage. The browser now clears the screen immediately, records a local lock across reloads and warns if server revocation is unconfirmed. A returning tab conceals data while rechecking its session. The browser locks after 15 minutes without input. PostgreSQL separately enforces 15 minutes without authenticated activity and an absolute 14-day limit. Sessions predating activity tracking expire on upgrade.
+
+A local lock protects the screen while the server session may still exist. Active requests update the session row and long pauses require sign-in again. Revisit these limits for dedicated kiosks or long-running field workflows.
+
+[Screen lock](../orenclocks/static/session.js) · [Session queries](../orenclocks/repositories/auth.py) · [Idle expiry tests](../tests/test_passwords.py) · [Browser tests](../tests/browser.cjs)
+
+## 21. Reconciling uncertain requests
+
+Retyping an omitted password or reason can change an action that never reached the server. Personal punches retain their exact payload, key and generation for manual retry. For setup, corrections and assisted punches the browser saves only a reference. It handles damaged records separately so one unreadable value cannot hide valid retries.
+
+A read-only check could miss a delayed request. After confirmation the browser sends `POST /api/actions/reconcile` with `{}` and the original `Idempotency-Key`. The server takes the actor lock used by writes and returns only that actor's outcome within the organization. A saved receipt yields `applied`, `rejected` or `expired`. An unseen key becomes permanently `cancelled`. A delayed copy then receives 409. Cancellation requires a new deliberate action if the work is still needed. After recovery a missing receipt cannot settle what happened before the backup was restored. Revisit for offline synchronization.
+
+[Pending actions](../orenclocks/static/pending.js) · [Route](../orenclocks/http/actions.py) · [Reconciliation](../orenclocks/services/actions.py) · [Delayed request and race tests](../tests/test_reconcile.py)
+
+## 22. Concurrent organization edits
+
+Saving a stale name form could undo another administrator's time-zone change and move entries between report dates. Each new edit sends only changed fields and their original values in `expected`. The server checks those values under the organization lock. Independent edits merge. A conflicting edit receives a replayable 409 and requires a refresh. A single revision number would also reject unrelated changes. Field comparisons cannot detect a change followed by a return to the original value. Revisit if that distinction matters.
+
+[Setup form](../orenclocks/static/management.js) · [Locked update](../orenclocks/services/management.py) · [Merge, conflict and legacy replay tests](../tests/test_management.py)
+
+## 23. Report size and pagination
+
+Loading every shift into a phone and buffering a second copy of each CSV scales poorly. Reports cover at most 366 days. The detail view reads 50 entries per page, ordered by start time and ID. The server verifies each cursor against the selected worker, period and visible entries. Summaries always cover the full selection.
+
+Grouped results and itemized exports are limited to 10,000 rows each. The server checks one extra row so it can reject oversized requests before sending a partial file. It releases the database connection before sending CSV chunks. Operators may have to split a large period. Revisit for background exports or sustained high volume.
+
+[Report limits](../orenclocks/services/management.py) · [Cursor queries](../orenclocks/repositories/management.py) · [CSV output](../orenclocks/http/exports.py) · [Paging, limits and export tests](../tests/test_worker_reports.py)
+
+## 24. Installation verification and container maintenance
+
+An unrelated HTTP listener could answer a health probe and an incomplete installation could have a valid schema. Verification now checks the selected project and port, both expected JSON responses and an active administrator. Schema checks remain independent so they can run before account creation. The additional checks assume a single app service on host loopback. Revisit if a supported topology uses multiple app instances.
+
+The base images included high-severity package findings with available fixes. We kept the PostgreSQL 17 Bookworm base to preserve data-directory and locale compatibility, pinned upstream image digests, applied targeted Debian updates and rebuilt gosu with a patched Go toolchain. A new database build takes more time, disk space and network access. Debian upgrades come from the configured signed repositories at build time. Revisit the extra build steps when the upstream image incorporates these fixes. Review unresolved findings before using real data.
+
+[Operator](../ops/clock.py) · [Operator tests](../ops/test_operator.py) · [Build](../Dockerfile) · [Scan results](verification.md#container-findings)

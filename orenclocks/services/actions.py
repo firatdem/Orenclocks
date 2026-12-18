@@ -15,11 +15,38 @@ from orenclocks.services.board import authorize_punch
 
 
 def _replay(saved, operation, fingerprint):
+    if saved["operation"] == "cancelled":
+        raise Problem(409, "cancelled_key", "This request was cancelled before it was recorded.")
     if saved["expired"] or saved["response"] is None:
         raise Problem(410, "expired_key", "This action has expired. Check your current status.")
     if saved["operation"] != operation or not hmac.compare_digest(saved["fingerprint"], fingerprint):
         raise Problem(409, "key_mismatch", "This key belongs to a different request.")
     return saved["response"], saved["status"]
+
+
+def reconcile(actor, token_hash, key):
+    """Resolve uncertainty without executing a business request or disclosing its body.
+
+    This is a terminal decision. Claiming the key in the same order as perform()
+    closes the race between a read-only status check and a delayed original.
+    A cancellation can never be used as a receipt for a different operation.
+    """
+    with connect() as conn:
+        current = identify(conn, token_hash, lock_for=actor)
+        if any(current[k] != actor[k] for k in ("org_id", "id", "role")):
+            raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
+        identity = (current["org_id"], current["id"], key)
+        saved = receipts.claim(conn, identity, "cancelled", keyed_digest("cancel", str(key)))
+        if saved is None:
+            receipts.finish(conn, identity, {"error": "cancelled_key"}, 409)
+            return "cancelled"
+        if saved["operation"] == "cancelled":
+            return "cancelled"
+        if saved["expired"] or saved["response"] is None:
+            return "expired"
+        # Only the signed-in actor can resolve their own key. Never return a
+        # target, receipt, error detail or resource after a permission change.
+        return "applied" if saved["status"] in (200, 201) else "rejected"
 
 
 def _apply(conn, change):

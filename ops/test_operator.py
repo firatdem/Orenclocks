@@ -51,6 +51,112 @@ class OperatorTests(unittest.TestCase):
         for key in ("ORENCLOCKS_PROJECT", "ORENCLOCKS_DB_PASSWORD", "ORENCLOCKS_DB_ADMIN_PASSWORD"):
             self.assertNotEqual(original[key], recovered[key])
 
+    def test_config_check_accepts_generated_config_and_validates_compose_quietly(self):
+        original = self.initialize()
+        self.config.write_text("# Local checkout\n\n" + self.config.read_text(encoding="ascii"), encoding="ascii")
+        output = io.StringIO()
+        with (patch.object(clock.sys, "argv", ["clock.py", "config-check"]),
+              patch.object(clock.subprocess, "run") as run, redirect_stdout(output)):
+            clock.main()
+        self.assertEqual(run.call_args.args[0][-2:], ["config", "--quiet"])
+        self.assertIn(original["ORENCLOCKS_PROJECT"], run.call_args.args[0])
+        for field in clock.SECRET_FIELDS:
+            self.assertNotIn(original[field], output.getvalue())
+            self.assertNotIn(original[field], run.call_args.args[0])
+
+    def test_invalid_config_fails_before_docker_and_never_echoes_values(self):
+        settings = self.initialize()
+        valid = self.config.read_text(encoding="ascii")
+        sentinel = "sensitive-test-value"
+        malformed = [
+            valid + "ORENCLOCKS_PORT=8100\n",
+            valid + "ORENCLOCKS_SECRET_KEY=" + sentinel + "\n",
+            valid + "export ORENCLOCKS_PROJECT=" + sentinel + "\n",
+            valid + "COMPOSE_PROJECT_NAME=" + sentinel + "\n",
+            valid + sentinel + "\n",
+            valid.replace("ORENCLOCKS_PORT=8000", "ORENCLOCKS_PORT=65536"),
+            valid.replace(settings["ORENCLOCKS_DB_PASSWORD"], settings["ORENCLOCKS_SECRET_KEY"]),
+        ]
+        for field in clock.SECRET_FIELDS:
+            malformed.append(valid.replace(f"{field}={settings[field]}\n", ""))
+            for invalid in ("", "x", sentinel, "a" * 63, "a" * 65, "z" * 64):
+                malformed.append(valid.replace(settings[field], invalid))
+        output = io.StringIO()
+        with (patch.object(clock.sys, "argv", ["clock.py", "config-check"]),
+              patch.object(clock.subprocess, "run") as run, redirect_stdout(output)):
+            for index, contents in enumerate(malformed):
+                self.config.write_text(contents, encoding="ascii")
+                with self.assertRaises(SystemExit, msg=f"Invalid configuration case {index}") as error:
+                    clock.main()
+                self.assertNotIn(sentinel, str(error.exception))
+        run.assert_not_called()
+        self.assertEqual(output.getvalue(), "")
+
+    def test_ambiguous_recovery_key_does_not_create_configuration(self):
+        self.initialize()
+        source = self.config.rename(self.root / "original.env")
+        with source.open("a", encoding="ascii") as handle:
+            handle.write("ORENCLOCKS_SECRET_KEY=" + "0" * 64 + "\n")
+        with self.assertRaisesRegex(SystemExit, "Duplicate"):
+            self.initialize(source)
+        self.assertFalse(self.config.exists())
+
+    @staticmethod
+    def app_stack(running="app-id\n", address="127.0.0.1:8100\n", admin="t"):
+        stack = Mock()
+        stack.side_effect = [SimpleNamespace(stdout=running), SimpleNamespace(stdout=address)]
+        stack.sql.return_value = admin
+        return stack
+
+    def test_verify_checks_this_project_admin_and_expected_health_bodies(self):
+        stack = self.app_stack()
+        with patch.object(clock, "HTTPConnection") as http, redirect_stdout(io.StringIO()):
+            response = http.return_value.getresponse.return_value
+            response.status = 200
+            response.getheader.return_value = "application/json; charset=utf-8"
+            response.read.side_effect = [b'{"status":"live"}\n', b'{"status":"ready"}\n']
+            clock.verify(stack, 8100)
+        self.assertEqual(stack.call_args_list[0].args, ("ps", "--quiet", "--status", "running", "app"))
+        self.assertEqual(stack.call_args_list[1].args, ("port", "app", "8000"))
+        stack.app.assert_called_once_with("check")
+        query = stack.sql.call_args.args[0]
+        self.assertIn("u.active", query)
+        self.assertIn("u.role = 'admin'", query)
+        self.assertEqual([c.args for c in http.call_args_list], [("127.0.0.1", 8100)] * 2)
+        self.assertEqual([c.args for c in http.return_value.request.call_args_list],
+                         [("GET", "/health/live"), ("GET", "/health/ready")])
+        self.assertEqual(http.return_value.close.call_count, 2)
+
+    def test_verify_rejects_missing_app_wrong_binding_and_skipped_bootstrap(self):
+        with patch.object(clock, "HTTPConnection") as http:
+            for stack in (self.app_stack(running=""), self.app_stack(running="one\ntwo\n"),
+                          self.app_stack(address="0.0.0.0:8100"), self.app_stack(address="127.0.0.1:8000"),
+                          self.app_stack(admin="f")):
+                with self.assertRaises(SystemExit):
+                    clock.verify(stack, 8100)
+            http.assert_not_called()
+
+    def test_health_does_not_accept_unrelated_http_success_or_log_response_body(self):
+        valid = b'{"status":"ready"}'
+        for status, mime, body in (
+            (503, "application/json", valid),
+            (200, "text/html", valid),
+            (200, "application/json", b"sensitive-test-value"),
+            (200, "application/json", b'{"status":"live"}'),
+            (200, "application/json", b'{"status":"ready","more":"sensitive-test-value"}'),
+            (200, "application/json", valid + b" " * 1024),
+            (200, "application/json", b"\xff"),
+        ):
+            with patch.object(clock, "HTTPConnection") as http:
+                response = http.return_value.getresponse.return_value
+                response.status = status
+                response.getheader.return_value = mime
+                response.read.return_value = body
+                with self.assertRaises(SystemExit) as error:
+                    clock.check_health(8100, "ready")
+                self.assertNotIn("sensitive-test-value", str(error.exception))
+                http.return_value.close.assert_called_once_with()
+
     def test_partial_dump_is_never_reported_as_a_backup(self):
         def fail(*args, stdout):
             stdout.write(b"incomplete")
@@ -79,15 +185,17 @@ class OperatorTests(unittest.TestCase):
     def test_restore_detects_pending_migrations_even_after_generation_setup(self):
         migrations = self.root / "migrations"
         migrations.mkdir()
-        files = ["001_initial.sql", clock.GENERATION_MIGRATION, "005_audit_history.sql"]
+        files = ["001_initial.sql", "002_operator_audit.sql", "003_active_worker.sql",
+                 clock.GENERATION_MIGRATION, "005_audit_history.sql", "006_passwords.sql"]
         for name in files:
             (migrations / name).touch()
         stack = Mock()
-        stack.sql.return_value = "\n".join(files[:-1])
-        self.assertTrue(clock.has_pending_migrations(stack))
+        for earlier in (3, 4, 5):
+            stack.sql.return_value = "\n".join(files[:earlier])
+            self.assertTrue(clock.has_pending_migrations(stack))
         stack.sql.return_value = "\n".join(files)
         self.assertFalse(clock.has_pending_migrations(stack))
-        for history in ("", files[-1], "\n".join(files + ["006_unknown.sql"])):
+        for history in ("", files[-1], "\n".join(files + ["007_unknown.sql"])):
             stack.sql.return_value = history
             with self.assertRaises(SystemExit):
                 clock.has_pending_migrations(stack)

@@ -132,7 +132,15 @@ nav a:hover, nav [aria-current] { border-color: var(--ink); }
 #notice:empty { display: none; }
 #notice.error { color: #812313; border-color: var(--vermilion); background: #f8e4dd; }
 #pending { margin-bottom: 1.25rem; background: #fcf0c5; border-color: #b57804; }
-#pending form + form { border-top: 1px solid var(--ink); padding-top: 1rem; }
+#pending > div + div { border-top: 1px solid var(--ink); padding-top: 1rem; }
+.concealed body, .concealed dialog { visibility: hidden; }
+#security { max-width: 30rem; margin: 3rem auto; }
+#security h1 { font-size: clamp(2rem, 6vw, 3rem); }
+#person { display: block; color: var(--ink); font: inherit; padding-inline: 0; }
+#person:enabled { text-decoration: underline; text-underline-offset: .25rem; }
+#password-link { padding-inline: 0; }
+#report-pages { padding-top: 1rem; justify-content: space-between; align-items: center; }
+#notice { overflow-wrap: anywhere; }
 
 /* A working station clock is the only illustration. */
 .signin {

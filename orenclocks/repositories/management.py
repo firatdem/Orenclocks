@@ -29,8 +29,8 @@ def users(conn, org):
 
 def insert_user(conn, org, fields):
     return conn.execute(
-        """INSERT INTO users (org_id, username, display_name, role, password_hash)
-           VALUES (%(org_id)s, %(username)s, %(display_name)s, %(role)s, %(password_hash)s)
+        """INSERT INTO users (org_id, username, display_name, role, password_hash, must_change_password)
+           VALUES (%(org_id)s, %(username)s, %(display_name)s, %(role)s, %(password_hash)s, true)
            ON CONFLICT (org_id, username) DO NOTHING
            RETURNING id, username, display_name, role, active""",
         {**fields, "org_id": org},
@@ -59,7 +59,8 @@ def has_other_admin(conn, org, user_id):
 def update_user(conn, org, user_id, fields):
     return conn.execute(
         """UPDATE users SET display_name = %(display_name)s, role = %(role)s,
-                  active = %(active)s, password_hash = COALESCE(%(password_hash)s, password_hash)
+                  active = %(active)s, password_hash = COALESCE(%(password_hash)s, password_hash),
+                  must_change_password = must_change_password OR (%(password_hash)s::text IS NOT NULL)
             WHERE org_id = %(org_id)s AND id = %(id)s
             RETURNING id, username, display_name, role, active""",
         {"password_hash": None, **fields, "org_id": org, "id": user_id},
@@ -161,7 +162,7 @@ def begin_review(conn, actor):
     return conn.execute(
         """SELECT statement_timestamp() AS as_of, o.timezone
            FROM organizations o JOIN users u ON u.org_id = o.id
-           WHERE o.id = %s AND u.id = %s AND u.active AND u.role = %s""",
+           WHERE o.id = %s AND u.id = %s AND u.active AND NOT u.must_change_password AND u.role = %s""",
         (actor["org_id"], actor["id"], actor["role"]),
     ).fetchone()
 
@@ -213,12 +214,26 @@ def report(conn, org, scope):
         + _REPORT_SCOPE
         + """AND e.ended_at IS NOT NULL
            GROUP BY e.job_id, e.phase_id, j.name, p.name
-           ORDER BY j.name, p.name""",
+           ORDER BY j.name, p.name LIMIT %(limit)s""",
         {**scope, "org": org},
     ).fetchall()
 
 
-def entries(conn, org, scope, *, completed_only=False):
+def entry_cursor(conn, org, scope, before):
+    # Resolve the anchor in the same snapshot and visibility scope as the page.
+    return conn.execute(
+        "SELECT e.started_at, e.id FROM time_entries e" + _REPORT_SCOPE + "AND e.id = %(before)s",
+        {**scope, "org": org, "before": before},
+    ).fetchone()
+
+
+def entries(conn, org, scope, *, cursor=None, completed_only=False):
+    boundary = ""
+    params = {**scope, "org": org}
+    if cursor is not None:
+        # Different workers can have identical start times, even down to the microsecond.
+        boundary = " AND (e.started_at, e.id) < (%(cursor_time)s, %(cursor_id)s)"
+        params.update(cursor_time=cursor["started_at"], cursor_id=cursor["id"])
     return conn.execute(
         """SELECT e.id, e.worker_id, u.display_name AS worker_name, u.role AS worker_role,
                   e.job_id, j.name AS job_name, e.phase_id, p.name AS phase_name,
@@ -230,9 +245,10 @@ def entries(conn, org, scope, *, completed_only=False):
            JOIN jobs j ON j.org_id = e.org_id AND j.id = e.job_id
            JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id"""
         + _REPORT_SCOPE
-        + """AND (NOT %(completed_only)s OR e.ended_at IS NOT NULL)
-           ORDER BY e.started_at DESC, e.id DESC""",
-        {**scope, "org": org, "completed_only": completed_only},
+        + boundary
+        + (" AND e.ended_at IS NOT NULL" if completed_only else "")
+        + " ORDER BY e.started_at DESC, e.id DESC LIMIT %(limit)s",
+        params,
     ).fetchall()
 
 

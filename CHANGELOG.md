@@ -1,0 +1,26 @@
+# Changelog
+
+## v0.4.0-rc.1
+
+Release candidate for private evaluation. Operators should read the [upgrade and rollback guide](docs/deployment.md#upgrade-and-rollback).
+
+### Changes
+
+- New users and users receiving a reset must replace their temporary passwords before accessing the clock. Existing users can change their own password. A successful change revokes all sessions for that account.
+- Sessions expire after 15 minutes of inactivity or 14 days overall. The browser covers private content during revalidation and locks immediately on sign-out, even when the response is lost.
+- Personal punches retain their original retry key and payload. For unconfirmed setup and supervised work, the client can check the result and permanently cancel an unseen request. A damaged local record can be resolved separately.
+- Organization changes check only edited fields against the values the admin originally saw. Conflicting edits require review.
+- Reports show 50 detail rows at a time. Totals still cover the entire period. Reports and downloads accept up to 366 days. Grouped results and itemized CSV downloads each have a 10,000-row limit. Exports append Job ID and Phase ID.
+- Operator verification checks configuration, the project’s port binding, a usable admin and both health response bodies. Container builds pin their upstream image digests. Browser dependencies have a lockfile.
+
+### Upgrade impact
+
+Migration 006 expires pre-upgrade sessions. It preserves accounts, passwords and recorded time. Plan to sign in again. A bootstrap owner who chooses a password privately is exempt from forced rotation. Have existing staff change any administrator-assigned password on upgrade. Older clients should refresh their tabs. API integrations must include `expected` for organization changes and follow `next_before` for report details. See the [API contract](docs/specification.md).
+
+## v0.3 preview
+
+Added audit history, individual reports, CSV downloads and structured request logging. Migration 005 indexes historical events.
+
+## v0.2 preview
+
+Introduced recovery generations, conditional corrections and stricter supervisor controls. Migration 004 protects pending requests across restores.

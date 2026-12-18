@@ -1,7 +1,9 @@
 name: ${ORENCLOCKS_PROJECT:?Initialize the installation first}
 services:
   db:
-    image: postgres:17-bookworm
+    build:
+      context: .
+      target: database
     restart: unless-stopped
     environment:
       POSTGRES_DB: orenclocks

@@ -1,6 +1,7 @@
 import { byId as $, button, element, workerLabel, workerOptions } from "./ui.js";
 
 const actions = new Map(Object.entries({
+  "user.password_changed": "Password changed",
   "clock-in.open": "Clocked in", "clock-out.close": "Clocked out",
   "switch.close": "Phase ended", "switch.open": "Phase started",
   "entry.record": "Missed entry added", "entry.correct": "Entry corrected", "entry.void": "Entry voided",

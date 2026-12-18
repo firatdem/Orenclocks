@@ -13,6 +13,13 @@ _QUIET = {"live", "ready", "static"}
 
 # Include only known classifications, even for old receipts from a restored database.
 _ERRORS = {
+    "cancelled_key",
+    "password_change_required",
+    "self_password_reset",
+    "missing_expected_settings",
+    "invalid_expected_settings",
+    "stale_settings",
+    "report_too_large",
     "already_assigned",
     "already_clocked_in",
     "already_voided",

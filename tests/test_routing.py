@@ -18,7 +18,8 @@ def test_shell_assets_and_explicit_api_boundaries(app, db):
         response = client.get(path)
         assert response.status_code == 200 and b"/static/app.js" in response.data
         assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
-    for asset in ("app.css", "app.js", "ui.js", "management.js", "crew.js", "history.js", "mark.svg", "dial.js"):
+    for asset in ("app.css", "app.js", "ui.js", "management.js", "crew.js", "history.js",
+                  "pending.js", "session.js", "mark.svg", "dial.js"):
         assert client.get("/static/" + asset).status_code == 200
     assert client.get("/health/live").status_code == client.get("/health/ready").status_code == 200
     assert client.get("/api/status").status_code == 401
@@ -92,7 +93,8 @@ def test_logout_requires_empty_json_object_before_revoking_session(app, seed):
     assert client.get("/api/session").status_code == 401
 
 
-def test_session_revocation_while_waiting_blocks_replay(app, seed, db):
+@pytest.mark.parametrize("change", ["revoke", "idle", "require_rotation"])
+def test_session_revocation_while_waiting_blocks_replay(app, seed, db, change):
     c = app.test_client()
     login(c)
     pair = {"job_id": seed["job_id"], "phase_id": seed["phase_id"]}
@@ -110,8 +112,16 @@ def test_session_revocation_while_waiting_blocks_replay(app, seed, db):
                 assert time.monotonic() < until
                 db.execute("SELECT pg_stat_clear_snapshot()")
                 time.sleep(0.025)
-            db.execute("DELETE FROM sessions WHERE user_id=%s", (seed["worker_id"],))
-        assert future.result(timeout=6).status_code == 401
+            if change == "idle":
+                db.execute("UPDATE sessions SET last_seen_at = now() - interval '16 minutes'")
+            elif change == "require_rotation":
+                # Even if a session survived, the locked user must be rechecked.
+                db.execute("UPDATE users SET must_change_password=true WHERE id=%s", (seed["worker_id"],))
+            else:
+                db.execute("DELETE FROM sessions WHERE user_id=%s", (seed["worker_id"],))
+        response = future.result(timeout=6)
+        assert response.status_code == (403 if change == "require_rotation" else 401)
+        assert "Idempotency-Replayed" not in response.headers
     assert db.execute("SELECT count(*) AS n FROM action_receipts").fetchone()["n"] == 1
 
 
@@ -144,7 +154,11 @@ def test_csv_matches_authorized_report_and_escapes_formulas(app, seed, db):
     assert response.mimetype == "text/csv"
     header, row = csv.reader(io.StringIO(response.get_data(as_text=True)))
     assert header[:5] == ["Job", "Phase", "Entries", "Distinct workers", "Hours"]
-    assert row == ["'=1+1", "Rough-in", "1", "1", "2.5", "2025-01-02", "2025-01-03", "America/New_York"]
+    assert header[-2:] == ["Job ID", "Phase ID"]
+    assert row == [
+        "'=1+1", "Rough-in", "1", "1", "2.5", "2025-01-02", "2025-01-03", "America/New_York",
+        str(seed["job_id"]), str(seed["phase_id"]),
+    ]
 
 
 def test_first_admin_repeat_protection_and_operator_reset(app, db):
@@ -160,6 +174,7 @@ def test_first_admin_repeat_protection_and_operator_reset(app, db):
             create_admin()
     login_data = {"username": "owner", "password": first}
     assert c.post("/api/login", json=login_data).status_code == 200
+    assert c.get("/api/session").json["user"]["must_change_password"] is False
     token = c.get_cookie("orenclocks").value
     assert db.execute("SELECT token_hash FROM sessions").fetchone()["token_hash"] == digest(token)
     with (
@@ -176,6 +191,8 @@ def test_first_admin_repeat_protection_and_operator_reset(app, db):
     assert c.post("/api/login", json=login_data).status_code == 401
     login_data["password"] = next_password
     assert c.post("/api/login", json=login_data).status_code == 200
+    assert c.get("/api/session").json["user"]["must_change_password"] is True
+    assert c.get("/api/admin/users").json["error"] == "password_change_required"
 
 
 def test_failed_login_limit_and_expiry(app, seed, db):

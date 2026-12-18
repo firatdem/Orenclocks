@@ -44,9 +44,30 @@ def organization(actor):
         return _found(repo.organization(conn, actor["org_id"]))
 
 
-def update_organization(conn, actor, changes):
+def update_organization(conn, actor, data):
+    # Require a precondition on new writes only. Older committed requests
+    # can still replay a receipt without changing the organization again.
+    changes = {}
+    if "name" in data:
+        changes["name"] = text(data["name"])
+    if "timezone" in data:
+        check_timezone(data["timezone"])
+        changes["timezone"] = data["timezone"]
+    if not changes:
+        raise Problem(400, "empty_update", "Supply a name or time zone to change.")
+    if "expected" not in data:
+        raise Problem(400, "missing_expected_settings", "Refresh Setup before changing the organization.")
+    expected = data["expected"]
+    if (
+        not isinstance(expected, dict)
+        or expected.keys() != changes.keys()
+        or any(not isinstance(value, str) or not value.strip() for value in expected.values())
+    ):
+        raise Problem(400, "invalid_expected_settings", "Include the original value for each changed field.")
     org = actor["org_id"]
     before = _found(repo.organization(conn, org, lock=True))
+    if any(before[field] != original for field, original in expected.items()):
+        raise Problem(409, "stale_settings", "Organization settings changed. Review the latest values in Setup.")
     after = {**before, **changes}
     repo.update_organization(conn, org, after)
     audit(conn, actor, "organization.update", "organization", org, before, after)
@@ -157,13 +178,20 @@ def set_job_phase(conn, actor, data):
     return after, 200
 
 
-def period(start, end, timezone):
+REPORT_DAYS = 366
+REPORT_PAGE = 50
+REPORT_ROW_LIMIT = 10_000
+
+
+def period(start, end, timezone, *, max_days=None):
     """Map each local calendar boundary separately, including 23/25 hour days."""
     zone = ZoneInfo(timezone)
     try:
         first, last = date.fromisoformat(start), date.fromisoformat(end)
         if first.isoformat() != start or last.isoformat() != end or first >= last:
             raise ValueError
+        if max_days is not None and (last - first).days > max_days:
+            raise Problem(400, "invalid_period", f"Choose a report period of {max_days} days or less.")
         return tuple(datetime.combine(day, time.min, zone).astimezone(UTC) for day in (first, last))
     except (TypeError, ValueError, OverflowError) as exc:
         raise Problem(400, "invalid_period", "Use YYYY-MM-DD dates with start before end.") from exc
@@ -181,8 +209,8 @@ def _report_context(conn, actor, start, end, worker_id, *, roster=False):
     snapshot = repo.begin_review(conn, actor)
     if not snapshot or actor["role"] not in ("admin", "manager"):
         raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
-    first, last = period(start, end, snapshot["timezone"])
-    scope = {"start": first, "end": last, "worker_id": worker_id}
+    first, last = period(start, end, snapshot["timezone"], max_days=REPORT_DAYS)
+    scope = {"start": first, "end": last, "worker_id": worker_id, "limit": REPORT_ROW_LIMIT + 1}
     result = {
         "start": start,
         "end": end,
@@ -203,15 +231,31 @@ def _report_context(conn, actor, start, end, worker_id, *, roster=False):
     return result, scope, selected
 
 
-def review(actor, start, end, worker_id=None, *, include_entries=True):
+def _bounded(rows):
+    # Fetch one extra row to reject an oversized result before any CSV headers
+    # or partial totals reach the browser.
+    if len(rows) > REPORT_ROW_LIMIT:
+        raise Problem(400, "report_too_large", "Too many rows. Choose a shorter period or one worker.")
+    return rows
+
+
+def review(actor, start, end, worker_id=None, *, include_entries=True, before=None):
     org = actor["org_id"]
     with connect() as conn:
         result, scope, worker = _report_context(conn, actor, start, end, worker_id, roster=include_entries)
-        result["rows"] = repo.report(conn, org, scope)
+        cursor = None
+        if before is not None:
+            cursor = repo.entry_cursor(conn, org, scope, before)
+            if cursor is None:
+                raise Problem(400, "invalid_before", "The page no longer matches. Run the report again.")
+        result["rows"] = _bounded(repo.report(conn, org, scope))
         result["summary"] = {**repo.report_summary(conn, org, scope), "worker": worker}
         if not include_entries:
             return result
-        entries = repo.entries(conn, org, scope)
+        page = {**scope, "limit": REPORT_PAGE + 1}
+        entries = repo.entries(conn, org, page, cursor=cursor)
+    result["next_before"] = entries[REPORT_PAGE - 1]["id"] if len(entries) > REPORT_PAGE else None
+    entries = entries[:REPORT_PAGE]
     zone = ZoneInfo(result["timezone"])
     for row in entries:
         row["can_revise"] = _can_revise(actor, row.pop("worker_role"))
@@ -226,7 +270,7 @@ def completed_entries(actor, start, end, worker_id):
     with connect() as conn:
         result, scope, worker = _report_context(conn, actor, start, end, worker_id)
         result["worker"] = worker
-        result["entries"] = repo.entries(conn, actor["org_id"], scope, completed_only=True)
+        result["entries"] = _bounded(repo.entries(conn, actor["org_id"], scope, completed_only=True))
     return result
 
 

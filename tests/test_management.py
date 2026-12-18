@@ -4,6 +4,8 @@ from uuid import uuid4
 
 from conftest import login, send
 
+from orenclocks.services import management
+
 
 def _entry(db, seed, start, end, *, worker="worker_id", phase="phase_id", void=False):
     return db.execute(
@@ -14,6 +16,78 @@ def _entry(db, seed, start, end, *, worker="worker_id", phase="phase_id", void=F
     ).fetchone()["id"]
 
 
+def test_organization_patch_merges_independent_fields_and_replays_conflicts(app, seed, db):
+    db.execute("UPDATE users SET role='admin' WHERE id=%s", (seed["worker2_id"],))
+    one, two = app.test_client(), app.test_client()
+    login(one, "admin")
+    login(two, "worker2")
+    path = "/api/admin/organization"
+    original = one.get(path).json
+    zone = {"timezone": "America/Los_Angeles", "expected": {"timezone": original["timezone"]}}
+    assert send(two, path, zone, method="PATCH").status_code == 200
+
+    # An older tab edits only the name. The other administrator's zone survives.
+    name = {"name": "Grove", "expected": {"name": original["name"]}}
+    saved = send(one, path, name, method="PATCH")
+    assert saved.json == {"id": seed["org_id"], "name": "Grove", "timezone": zone["timezone"]}
+    draft = {
+        "name": "Other name", "timezone": "UTC",
+        "expected": {"name": "Grove", "timezone": original["timezone"]},
+    }
+    key = uuid4()
+    conflict = send(one, path, draft, key, method="PATCH")
+    assert conflict.status_code == 409 and conflict.json["error"] == "stale_settings"
+    assert one.get(path).json == saved.json
+    assert db.execute("SELECT count(*) n FROM audit_events").fetchone()["n"] == 2
+    restore = {"timezone": original["timezone"], "expected": {"timezone": zone["timezone"]}}
+    assert send(two, path, restore, method="PATCH").status_code == 200
+    replay = send(one, path, draft, key, method="PATCH")
+    assert replay.status_code == 409 and replay.headers["Idempotency-Replayed"] == "true"
+    assert replay.json == conflict.json
+    changed = {**draft, "expected": {"name": "Grove", "timezone": zone["timezone"]}}
+    assert send(one, path, changed, key, method="PATCH").json["error"] == "key_mismatch"
+    assert send(one, path, draft, method="PATCH").status_code == 200
+    assert db.execute("SELECT count(*) n FROM audit_events").fetchone()["n"] == 4
+
+
+def test_organization_preconditions_are_required_for_new_writes(app, seed, db):
+    client = app.test_client()
+    login(client, "admin")
+    path = "/api/admin/organization"
+    key = uuid4()
+    change = {"name": "Birch"}
+    missing = send(client, path, change, key, method="PATCH")
+    assert missing.status_code == 400 and missing.json["error"] == "missing_expected_settings"
+    for expected in (None, [], {}, {"timezone": "UTC"}, {"name": 42}, {"name": "  "},
+                     {"name": "Cedar Workshop", "timezone": "America/New_York"}):
+        rejected = send(client, path, {**change, "expected": expected}, key, method="PATCH")
+        assert rejected.status_code == 400 and rejected.json["error"] == "invalid_expected_settings"
+    assert not db.execute("SELECT 1 FROM audit_events").fetchone()
+    assert not db.execute("SELECT 1 FROM action_receipts").fetchone()
+    data = {**change, "expected": {"name": "Cedar Workshop"}}
+    assert send(client, path, data, key, method="PATCH").status_code == 200
+
+
+def test_committed_legacy_settings_replay_without_updating_again(app, seed, db, monkeypatch):
+    client = app.test_client()
+    login(client, "admin")
+    path, key = "/api/admin/organization", uuid4()
+    apply = management.update_organization
+    legacy = {"name": "Grove"}
+
+    def old_server(conn, actor, data):
+        return apply(conn, actor, {**data, "expected": {"name": "Cedar Workshop"}})
+
+    with monkeypatch.context() as old:
+        old.setattr(management, "update_organization", old_server)
+        first = send(client, path, legacy, key, method="PATCH")
+    assert first.status_code == 200
+    assert send(client, path, legacy, method="PATCH").status_code == 400
+    replay = send(client, path, legacy, key, method="PATCH")
+    assert replay.json == first.json and replay.headers["Idempotency-Replayed"] == "true"
+    assert db.execute("SELECT count(*) n FROM audit_events").fetchone()["n"] == 1
+
+
 def test_admin_organization_and_catalog(app, seed):
     client = app.test_client()
     login(client, "admin")
@@ -22,7 +96,8 @@ def test_admin_organization_and_catalog(app, seed):
     bad_zone = send(client, org, {"timezone": "Nowhere/MadeUp"}, method="PATCH")
     assert bad_zone.status_code == 400
     changes = {"timezone": "Europe/Paris", "name": "Linden Workshop"}
-    assert send(client, org, changes, method="PATCH").status_code == 200
+    expected = {"timezone": "America/New_York", "name": "Cedar Workshop"}
+    assert send(client, org, {**changes, "expected": expected}, method="PATCH").status_code == 200
     assert client.get(org).json == {"id": seed["org_id"], **changes}
 
     jobs, phases = "/api/admin/jobs", "/api/admin/phases"

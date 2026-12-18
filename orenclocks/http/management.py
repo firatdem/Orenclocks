@@ -29,17 +29,12 @@ def organization(actor):
 @bp.patch("/api/admin/organization")
 @require("admin")
 def update_organization(actor):
-    data = _patch("name", "timezone")
-    changes = data.copy()
-    if "name" in data:
-        changes["name"] = management.text(data["name"])
-    if "timezone" in data:
-        management.check_timezone(data["timezone"])
+    data = _patch("name", "timezone", "expected")
     return execute(
         actor,
         "organization.update",
         data,
-        lambda conn: management.update_organization(conn, actor, changes),
+        lambda conn: management.update_organization(conn, actor, data),
     )
 
 
@@ -67,6 +62,8 @@ def create_user(actor):
 @require("admin")
 def update_user(actor, user_id):
     data = _patch("display_name", "role", "active", "password")
+    if user_id == actor["id"] and "password" in data:
+        raise Problem(403, "self_password_reset", "Use Change password to update your own password.")
     changes = management.user_fields(data)
     payload = {"id": positive_id(user_id), **data}
     return execute(
@@ -144,10 +141,13 @@ def optional_id(name="worker_id"):
     return int(values[0])
 
 
-def report_parameters():
+def report_parameters(*, paging=False):
     # A misspelled or malformed worker filter should never export the whole crew.
-    if request.args.keys() - {"start", "end", "worker_id"}:
-        raise Problem(400, "invalid_query", "Use start, end and an optional worker_id.")
+    allowed = {"start", "end", "worker_id"}
+    if paging:
+        allowed.add("before")
+    if request.args.keys() - allowed:
+        raise Problem(400, "invalid_query", "Unsupported report filter.")
     if any(len(request.args.getlist(key)) != 1 for key in ("start", "end")):
         raise Problem(400, "invalid_period", "Supply one start date and one end date.")
     return request.args["start"], request.args["end"], optional_id()
@@ -162,7 +162,7 @@ def report(actor):
 @bp.get("/api/management/entries")
 @require("admin", "manager")
 def entries(actor):
-    return management.review(actor, *report_parameters())
+    return management.review(actor, *report_parameters(paging=True), before=optional_id("before"))
 
 
 _TIME_OPTIONS = ("timezone", "started_fold", "ended_fold")

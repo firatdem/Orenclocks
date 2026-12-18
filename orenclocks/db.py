@@ -64,8 +64,8 @@ def migrate():
 # against the live catalog without scanning the installation's business data.
 _COLUMNS = {
     "organizations": "id singleton name timezone",
-    "users": "id org_id username display_name password_hash role active",
-    "sessions": "token_hash org_id user_id expires_at",
+    "users": "id org_id username display_name password_hash role active must_change_password",
+    "sessions": "token_hash org_id user_id expires_at last_seen_at",
     "login_attempts": "bucket failures expires_at",
     "jobs": "id org_id name active",
     "phases": "id org_id name active",

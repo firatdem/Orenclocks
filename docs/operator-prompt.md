@@ -5,7 +5,8 @@
 Give a coding agent with terminal access this prompt. If the repository is private, sign in to Git locally with an account that has read access. Keep tokens out of chat.
 
 ```text
-Install https://github.com/firatdem/Orenclocks on this computer for local use.
+Install tag v0.4.0-rc.1 of https://github.com/firatdem/Orenclocks locally.
+Check the tag, record the commit and stop if the revision cannot be verified.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 ```

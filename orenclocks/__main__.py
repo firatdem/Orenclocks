@@ -8,6 +8,7 @@ import psycopg
 
 from orenclocks import create_app, db
 from orenclocks.errors import Problem
+from orenclocks.repositories.auth import prune_sessions
 from orenclocks.services.auth import keyed_digest
 from orenclocks.services.management import check_timezone, text
 from orenclocks.validation import password_hash, username
@@ -59,9 +60,11 @@ def reset_password():
     login = username(input("Username to reset: "))
     hashed = _password()
     with db.connect() as conn:
+        # Keep the same counter -> user -> session lock order as sign-in.
+        conn.execute("DELETE FROM login_attempts WHERE bucket=%s", (keyed_digest("login", login),))
         actor = conn.execute(
             """
-            UPDATE users SET password_hash=%s
+            UPDATE users SET password_hash=%s, must_change_password=true
             WHERE org_id=(SELECT id FROM organizations) AND username=%s AND active
             RETURNING org_id,id
         """,
@@ -72,7 +75,6 @@ def reset_password():
         conn.execute(
             "DELETE FROM sessions WHERE org_id=%s AND user_id=%s", (actor["org_id"], actor["id"])
         )
-        conn.execute("DELETE FROM login_attempts WHERE bucket=%s", (keyed_digest("login", login),))
         db.audit(
             conn,
             {"org_id": actor["org_id"], "id": None},
@@ -81,14 +83,14 @@ def reset_password():
             actor["id"],
             reason="Host-local recovery by installation operator",
         )
-    print("Password changed. Previous sessions revoked.")
+    print("Temporary password set. Previous sessions revoked. Change it at the next sign-in.")
 
 
 def prune():
     with db.connect() as conn:
         conn.execute("""UPDATE action_receipts SET response=NULL
                         WHERE response IS NOT NULL AND expires_at <= clock_timestamp()""")
-        conn.execute("DELETE FROM sessions WHERE expires_at <= clock_timestamp()")
+        prune_sessions(conn)
         conn.execute("DELETE FROM login_attempts WHERE expires_at <= clock_timestamp()")
     print("Expired receipt bodies, sessions and login counters pruned.")
 

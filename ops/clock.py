@@ -1,6 +1,7 @@
 """Run from a trusted checkout on the Docker host. Requires only Python's stdlib."""
 
 import argparse
+import json
 import os
 import re
 import secrets
@@ -8,11 +9,13 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".env"
+SECRET_FIELDS = ("ORENCLOCKS_DB_ADMIN_PASSWORD", "ORENCLOCKS_DB_PASSWORD", "ORENCLOCKS_SECRET_KEY")
+CONFIG_FIELDS = {"ORENCLOCKS_PROJECT", "ORENCLOCKS_PORT", "ORENCLOCKS_COOKIE_SECURE", *SECRET_FIELDS}
 TABLES = (
     "schema_migrations", "organizations", "users", "sessions", "login_attempts",
     "jobs", "phases", "job_phases", "time_entries", "audit_events", "action_receipts",
@@ -25,8 +28,19 @@ def private_file(path):
 
 
 def settings_from(path):
-    return dict(line.split("=", 1) for line in path.read_text(encoding="ascii").splitlines()
-                if line.strip() and not line.startswith("#") and "=" in line)
+    # Read the same unambiguous subset of dotenv that init writes. Refuse
+    # overrides before Compose can interpret a different project or secret.
+    settings = {}
+    for number, line in enumerate(path.read_text(encoding="ascii").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        if not sep or key not in CONFIG_FIELDS:
+            raise SystemExit(f"Invalid configuration on line {number}. Check the original generated file.")
+        if key in settings:
+            raise SystemExit(f"Duplicate configuration setting on line {number}.")
+        settings[key] = value
+    return settings
 
 
 def init(args):
@@ -72,7 +86,7 @@ class Stack:
                               check=True, **kwargs)
 
     def db_up(self):
-        self("up", "-d", "--wait", "db")
+        self("up", "-d", "--build", "--wait", "db")
 
     def sql(self, query):
         return self(
@@ -93,9 +107,13 @@ def installed():
     project = settings.get("ORENCLOCKS_PROJECT", "")
     port = settings.get("ORENCLOCKS_PORT", "")
     if (not re.fullmatch(r"orenclocks_[a-f0-9]{12}", project)
-            or not port.isdigit() or not 1 <= int(port) <= 65535
+            or not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535
             or settings.get("ORENCLOCKS_COOKIE_SECURE") not in {"0", "1"}):
         raise SystemExit("Invalid project, port or cookie setting in .env.")
+    credentials = [settings.get(name, "") for name in SECRET_FIELDS]
+    if (any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in credentials)
+            or len(set(credentials)) != len(credentials)):
+        raise SystemExit("Missing, malformed or repeated secret in .env. Check the protected original.")
     print(f"Installation {project} on 127.0.0.1:{port}", flush=True)
     return Stack(project, "compose.yaml", ".env"), int(port)
 
@@ -116,18 +134,50 @@ def sandbox():
         stack("down", "--volumes", "--rmi", "local")
 
 
+def check_health(port, endpoint):
+    conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.request("GET", f"/health/{endpoint}")
+        response = conn.getresponse()
+        if response.status != 200:
+            raise SystemExit(f"Health check {endpoint} returned {response.status}.")
+        # A different listener can return 200 too. Never print a response body.
+        mime = response.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
+        body = response.read(1025)
+        if (mime != "application/json" or len(body) > 1024
+                or json.loads(body.decode("utf-8")) != {"status": endpoint}):
+            raise ValueError
+    except (HTTPException, ValueError):
+        raise SystemExit(f"Unexpected Orenclocks response at /health/{endpoint}. Check the listener.") from None
+    finally:
+        conn.close()
+    print(f"GET /health/{endpoint} returned 200 with the expected status.")
+
+
 def verify(stack, port):
+    # Both queries are scoped to the configured project. A healthy installation
+    # on another port must not satisfy verification for a stopped app.
+    running = stack("ps", "--quiet", "--status", "running", "app",
+                    stdout=subprocess.PIPE, text=True).stdout.split()
+    if len(running) != 1:
+        raise SystemExit("Expected one running app in this Compose project. Check startup.")
+    binding = stack("port", "app", "8000", stdout=subprocess.PIPE, text=True).stdout.strip()
+    if binding != f"127.0.0.1:{port}":
+        raise SystemExit("The running app does not own the configured loopback port.")
     stack.app("check")
+    # Migrations and isolated restores can legitimately precede create-admin.
+    # Only the installed, post-bootstrap verification requires an active admin.
+    if stack.sql("""
+        SELECT EXISTS (
+            SELECT FROM public.organizations o JOIN public.users u ON u.org_id = o.id
+            WHERE u.active AND u.role = 'admin'
+        )
+    """) != "t":
+        raise SystemExit("No active administrator. Complete create-admin on a new installation "
+                         "or review the recovery guide for an existing one.")
+    print("Verified the project binding and an active organization administrator.")
     for endpoint in ("live", "ready"):
-        conn = HTTPConnection("127.0.0.1", port, timeout=5)
-        try:
-            conn.request("GET", f"/health/{endpoint}")
-            response = conn.getresponse()
-            if response.status != 200:
-                raise SystemExit(f"Health check {endpoint} returned {response.status}.")
-            print(f"GET /health/{endpoint} returned 200")
-        finally:
-            conn.close()
+        check_health(port, endpoint)
 
 
 def backup(stack):

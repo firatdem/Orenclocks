@@ -236,3 +236,204 @@ test("worker cannot open History and server errors show a support ID", async t =
   await idle(page);
   assert.equal(await page.textContent("#notice"), "Try again. Request ID " + id);
 });
+
+test("lost sign-out reply immediately conceals history and reload cannot reuse the old session", async t => {
+  const { page, api } = await fixture(t, "manager");
+  api["management/audit"] = { events: [{ id: 1, action: "entry.record", entity_id: "1", actor_id: 1,
+    actor_name: "Lee", worker_id: 2, worker_name: "Pat", reason: "Fictional note", occurred_at: now }],
+    workers: [], timezone: "America/New_York" };
+  let fail;
+  const wait = new Promise(resolve => { fail = resolve; });
+  api.logout = async route => { await wait; return route.abort("failed"); };
+  await page.goto(origin + "/audit");
+  await page.waitForSelector("#audit-list .reason");
+  await page.click("#logout");
+  try {
+    await page.waitForSelector("#signin");
+    assert.equal(await page.textContent("#audit-list"), "");
+  } finally { fail(); }
+  await idle(page);
+  assert.match(await page.textContent("#notice"), /unconfirmed/);
+  await page.reload();
+  await page.waitForSelector("#signin");
+  assert.equal(await page.isVisible("#workspace"), false);
+});
+
+test("an expired idle screen locks and a suspended tab rechecks authorization", async t => {
+  const { page, api } = await fixture(t);
+  await page.clock.install({ time: new Date(now) });
+  await page.goto(origin);
+  await page.waitForSelector("#clock");
+  await page.clock.fastForward(15 * 60 * 1000 + 1000);
+  await page.waitForSelector("#signin");
+  assert.match(await page.textContent("#notice"), /inactivity/);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector("#clock");
+  api.session = route => route.fulfill({ status: 401, json: { error: "unauthorized", message: "Signed out" } });
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await page.waitForSelector("#signin");
+  assert.equal(await page.textContent("#person"), "");
+});
+
+test("a damaged record can be resolved without losing a valid personal punch", async t => {
+  const { page, api, session } = await fixture(t);
+  const broken = randomUUID(), valid = randomUUID();
+  await page.goto(origin);
+  await page.waitForSelector("#clock");
+  await page.evaluate(({ broken, valid, generation }) => {
+    const prefix = "orenclocks:v1:1:1:";
+    localStorage.setItem(prefix + broken, "{");
+    localStorage.setItem(prefix + valid, JSON.stringify({ key: valid, time: Date.now(), label: "Morning",
+      generation, path: "clock-in", method: "POST", payload: { job_id: 7, phase_id: 9 } }));
+  }, { broken, valid, generation: session.generation });
+  let reconciled;
+  api["actions/reconcile"] = route => {
+    reconciled = route.request().headers()["idempotency-key"];
+    return route.fulfill({ json: { state: "cancelled" } });
+  };
+  let replayed;
+  api["clock-in"] = route => {
+    replayed = route.request().headers()["idempotency-key"];
+    return route.fulfill({ status: 201, headers: { "Idempotency-Replayed": "true" }, json: { id: 3 } });
+  };
+  await page.reload();
+  await page.getByText("Damaged saved request").waitFor();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#pending > div").filter({ hasText: "Damaged" }).getByRole("button").click();
+  await idle(page);
+  assert.equal(reconciled, broken);
+  assert.match(await page.textContent("#pending"), /Morning/);
+  assert.equal(replayed, undefined);
+  await page.getByText("Retry same request").click();
+  await idle(page);
+  assert.equal(replayed, valid);
+  assert.equal(await page.isVisible("#pending"), false);
+});
+
+test("a name-only settings edit preserves an intervening time zone change", async t => {
+  const { page, api, session } = await fixture(t, "admin");
+  let changed;
+  api["admin/organization"] = route => {
+    changed = route.request().postDataJSON();
+    return route.fulfill({ status: 200, headers: { "Idempotency-Replayed": "false" }, json: changed });
+  };
+  await page.goto(origin + "/setup");
+  await page.waitForSelector("#organization");
+  session.user.timezone = "America/Los_Angeles";
+  await page.fill("#organization [name=name]", "Workshop East");
+  await page.click("#organization button");
+  await idle(page);
+  assert.deepEqual(changed, { name: "Workshop East", expected: { name: "Workshop" } });
+  assert.equal(await page.inputValue("#organization [name=timezone]"), session.user.timezone);
+});
+
+test("an undelivered user form can only reconcile its key, with no saved personal fields", async t => {
+  const { page, api } = await fixture(t, "admin");
+  const attempts = [];
+  api["admin/users"] = route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { users: [] } });
+    attempts.push(route.request().headers()["idempotency-key"]);
+    return route.abort();
+  };
+  let resolution;
+  api["actions/reconcile"] = route => {
+    resolution = [route.request().headers()["idempotency-key"], route.request().postDataJSON()];
+    return route.fulfill({ json: { state: "cancelled" } });
+  };
+  const secret = randomUUID();
+  await page.goto(origin + "/setup");
+  await page.fill("#user [name=username]", "fixture");
+  await page.fill("#user [name=display_name]", "Example User");
+  await page.fill("#user [name=password]", secret);
+  await page.click("#user button");
+  await page.waitForSelector("#pending button");
+  await page.reload();
+  await page.waitForSelector("#pending button");
+  const saved = await page.evaluate(() => JSON.stringify(localStorage));
+  for (const field of [secret, "fixture", "Example User"]) assert.ok(!saved.includes(field));
+  assert.equal(await page.locator("#pending input").count(), 0);
+  page.once("dialog", dialog => dialog.accept());
+  await page.click("#pending button");
+  await idle(page);
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(resolution, [attempts[0], {}]);
+  assert.match(await page.textContent("#notice"), /cancelled/);
+});
+
+test("temporary password gates every workspace until password change and fresh login", async t => {
+  const { page, api, session } = await fixture(t, "admin");
+  session.user.must_change_password = true;
+  api["change-password"] = { signed_out: true };
+  await page.goto(origin + "/setup");
+  await page.waitForSelector("#security");
+  assert.equal(await page.isVisible("#workspace"), false);
+  assert.equal(await page.isVisible("#cancel-password"), false);
+  const value = randomUUID();
+  await page.fill("#security [name=current_password]", randomUUID());
+  await page.fill("#security [name=new_password]", value);
+  await page.fill("#security [name=confirm_password]", randomUUID());
+  await page.click("#security .primary");
+  assert.match(await page.textContent("#notice"), /do not match/);
+  await page.fill("#security [name=confirm_password]", value);
+  await page.click("#security .primary");
+  await page.waitForSelector("#signin");
+  assert.equal(await page.inputValue("#security [name=new_password]"), "");
+  assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes(value));
+});
+
+test("report navigation replaces detail pages and keeps period totals and exports", async t => {
+  const { page, api } = await fixture(t, "admin");
+  const data = api["management/entries"];
+  api["management/entries"] = route => {
+    const second = new URL(route.request().url()).searchParams.get("before") === "9";
+    const entry = { worker_id: 1, worker_name: second ? "Second" : "First", started_at: now,
+      ended_at: null, job_name: "Library", phase_name: "Wiring", can_revise: true };
+    return route.fulfill({ json: { ...data, entries: [entry], next_before: second ? null : 9,
+      summary: { ...data.summary, total_hours: 10 } } });
+  };
+  await page.goto(origin + "/reports");
+  await page.click("#next-entries");
+  await idle(page);
+  assert.match(await page.textContent("#crew"), /Second/);
+  assert.match(await page.textContent("#report-summary"), /10.00 h/);
+  assert.doesNotMatch(await page.getAttribute("#download", "href"), /before/);
+  await page.click("#previous-entries");
+  await idle(page);
+  assert.match(await page.textContent("#crew"), /First/);
+});
+
+test("readable but full browser storage cannot restore an old session on reload", async t => {
+  const { page } = await fixture(t);
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (...args) {
+      if (this === localStorage) throw new DOMException("Full", "QuotaExceededError");
+      return set.apply(this, args);
+    };
+  });
+  await page.goto(origin);
+  await page.waitForSelector("#signin");
+  await page.reload();
+  await page.waitForSelector("#signin");
+  assert.equal(await page.isVisible("#workspace"), false);
+});
+
+test("report pagination stops if another administrator changed the period's time zone", async t => {
+  const { page, api } = await fixture(t, "manager");
+  const data = api["management/entries"];
+  api["management/entries"] = route => {
+    const second = new URL(route.request().url()).searchParams.has("before");
+    return route.fulfill({ json: { ...data, timezone: second ? "America/Denver" : data.timezone,
+      next_before: second ? null : 7 } });
+  };
+  await page.goto(origin + "/reports");
+  await page.click("#next-entries");
+  await idle(page);
+  assert.match(await page.textContent("#bounds"), /time zone changed/);
+  assert.equal(await page.isVisible("#download"), false);
+  assert.equal(await page.isVisible("#report-pages"), false);
+});

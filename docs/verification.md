@@ -1,6 +1,27 @@
 # Verification record
 
-## Local build checks
+## v0.4.0-rc.1
+
+The release candidate was tested on disposable loopback installations with fictional accounts. The checks below cover the current version. Historical tests are listed separately.
+
+| Check | Evidence |
+| --- | --- |
+| Docker, PostgreSQL and Gunicorn | 144 tests plus two subtests passed, including 14 operator tests. Both HTTP probes passed |
+| Browser | 16 isolated Chrome tests passed with dependencies from the npm lockfile. Covers failed sign-out, idle lock, suspended tabs, first-use passwords, damaged retries, sensitive references, stale settings and report pagination |
+| Live account flow | A temporary account was restricted until password rotation. A later personal password change invalidated a second device’s session. The worker clocked in, switched phase and clocked out. The supervisor checked 3 and 5 hours, downloaded both CSVs and inspected history |
+| Recovery of uncertain work | Chrome dropped an actual user-creation 201, reloaded and resolved the reference without storing the password or the user’s details. One account remained. PostgreSQL tests race a delayed punch and reconciliation |
+| Reports | A real PostgreSQL fixture exported 10,000 distinct rows with matching job and phase IDs. A 10,001st entry triggered the documented export limit. Two 50-entry pages had disjoint IDs and both retained the full summary. Regression tests include 124 workers with tied starts |
+| Installation and upgrade | Fresh setup passed binding, schema, administrator and JSON checks. An isolated v0.3 backup restored on both versions. Migration 006 invalidated old sessions. Existing passwords still worked for all three roles. Restart preserved eight business tables, comparing the pre-existing columns. A new backup passed isolated restore |
+| Responsive layout | Chrome checked all five workspace pages at 320, 390, 768, 937 and 1280 CSS pixels. No horizontal page overflow or uncaught script errors during the workflow |
+| Release automation | Both Ruff targets and actionlint passed locally. Hosted Actions execution and branch enforcement require separate validation |
+
+### Container findings
+
+A local Trivy 0.77.0 scan of the built Linux amd64 images after Debian updates and recompiling gosu found no high or critical package findings with a listed fix. There were still 49 high findings for the app image and 89 high and three critical findings for the database image. Counts are package matches. They can change with the vulnerability database and do not establish application reachability.
+
+The critical Debian Bookworm matches were [SQLite CVE-2025-7458](https://security-tracker.debian.org/tracker/CVE-2025-7458), [libxml2 CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) and [zlib CVE-2023-45853](https://security-tracker.debian.org/tracker/CVE-2023-45853). Debian marks the latter ignored because the affected contrib/minizip code is not built by that package. Keep the findings visible. Recheck the built artifacts, their exposure and available patches before an internet-facing deployment. No independent security assessment is claimed.
+
+## Prior preview checks
 
 The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 under WSL 2. The app image ran Python 3.12, Gunicorn and Flask as UID 10001. Tests used PostgreSQL 17.12 with fictional names and time records.
 
@@ -38,7 +59,7 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 
 Automated regression tests live in [tests](../tests) and [ops/test_operator.py](../ops/test_operator.py). The live browser, proxy and restart checks above were separate local exercises. Earlier migration and proxy drills describe the revisions tested at the time.
 
-The optional [browser regressions](../tests/browser.cjs) use the actual templates and JavaScript, with fictional HTTP responses intercepted locally. From a development checkout with Node, Playwright and Chromium available, run `node --test tests/browser.cjs`. Set `CHROME_PATH` to use a local Chrome executable. Seven cases cover cross-tab session changes, retry retention, supervisor selection, unavailable zones, report filters, audit access and request IDs. These developer tools are optional for operators.
+The [browser regressions](../tests/browser.cjs) use the actual templates and JavaScript with fictional HTTP responses intercepted locally. Follow the [contributor setup](../CONTRIBUTING.md#run-the-checks) for `npm ci`, Chromium and `npm test`. The developer tools are optional for operators.
 
 ## Repeat the browser checks
 

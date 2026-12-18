@@ -132,7 +132,8 @@ def test_zone_change_guards_new_writes_but_preserves_replay(app, seed, db):
     key = uuid4()
     original = send(admin, ENTRIES, body, key)
     assert original.status_code == 201
-    assert send(admin, "/api/admin/organization", {"timezone": "UTC"}, method="PATCH").status_code == 200
+    change = {"timezone": "UTC", "expected": {"timezone": "America/New_York"}}
+    assert send(admin, "/api/admin/organization", change, method="PATCH").status_code == 200
     replay = send(admin, ENTRIES, body, key)
     assert replay.status_code == 201 and replay.json == original.json
     assert replay.headers["Idempotency-Replayed"] == "true"

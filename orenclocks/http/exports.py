@@ -20,18 +20,34 @@ def _spreadsheet_text(value):
     return value
 
 
-def _download(report, worker, kind, columns, rows):
+def _csv_chunks(header, rows):
+    # The bounded query finishes before the response starts. Sending chunks
+    # avoids a second full-size copy and holding a DB connection for slow clients.
+    stream = StringIO(newline="")
+    writer = csv.writer(stream)
+    writer.writerow(header)
+    for row in rows:
+        writer.writerow(row)
+        if stream.tell() >= 32_768:
+            yield stream.getvalue()
+            stream.seek(0)
+            stream.truncate()
+    if stream.tell():
+        yield stream.getvalue()
+
+
+def _download(report, worker, kind, columns, rows, values):
     start, end = report["start"], report["end"]
     prefix = f"{kind}-worker-{worker['worker_id']}" if worker else kind
     identity = [worker["worker_id"], _spreadsheet_text(worker["worker_name"])] if worker else []
-    stream = StringIO(newline="")
-    writer = csv.writer(stream)
     header = ["Worker ID", "Worker"] if worker else []
-    writer.writerow([*header, *columns, "Start date", "End date (exclusive)", "Time zone"])
-    for row in rows:
-        writer.writerow([*identity, *row, start, end, report["timezone"]])
+    header.extend([*columns, "Start date", "End date (exclusive)", "Time zone", "Job ID", "Phase ID"])
+    records = (
+        [*identity, *values(row), start, end, report["timezone"], row["job_id"], row["phase_id"]]
+        for row in rows
+    )
     return Response(
-        stream.getvalue(),
+        _csv_chunks(header, records),
         mimetype="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{prefix}-{start}-{end}.csv"'},
     )
@@ -42,17 +58,17 @@ def _download(report, worker, kind, columns, rows):
 def download_report(actor):
     report = management.review(actor, *report_parameters(), include_entries=False)
     columns = ["Job", "Phase", "Entries", "Distinct workers", "Hours"]
-    rows = (
-        [
+
+    def values(row):
+        return [
             _spreadsheet_text(row["job_name"]),
             _spreadsheet_text(row["phase_name"]),
             row["entry_count"],
             row["distinct_workers"],
             row["total_hours"],
         ]
-        for row in report["rows"]
-    )
-    return _download(report, report["summary"]["worker"], "hours", columns, rows)
+
+    return _download(report, report["summary"]["worker"], "hours", columns, report["rows"], values)
 
 
 @bp.get("/api/reports/entries.csv")
@@ -61,8 +77,9 @@ def download_entries(actor):
     report = management.completed_entries(actor, *report_parameters())
     zone = ZoneInfo(report["timezone"])
     columns = ["Entry ID", "Job", "Phase", "Started", "Ended", "Hours"]
-    rows = (
-        [
+
+    def values(row):
+        return [
             row["id"],
             _spreadsheet_text(row["job_name"]),
             _spreadsheet_text(row["phase_name"]),
@@ -70,6 +87,5 @@ def download_entries(actor):
             row["ended_at"].astimezone(zone).isoformat(),
             row["elapsed_hours"],
         ]
-        for row in report["entries"]
-    )
-    return _download(report, report["worker"], "entries", columns, rows)
+
+    return _download(report, report["worker"], "entries", columns, report["entries"], values)
