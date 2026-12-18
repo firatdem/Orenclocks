@@ -59,7 +59,7 @@ function totals(rows) {
   }
 }
 
-export function management({ get, write, reload }) {
+export function management({ get, write, reload, run }) {
   onSubmit("period", reload);
   onSubmit("organization", data => write("Organization", "admin/organization", data, "PATCH"));
   onSubmit("job", data => write("Job", "admin/jobs", data));
@@ -72,6 +72,97 @@ export function management({ get, write, reload }) {
     if (data.job_id && data.phase_id) write("Allowed phase", "admin/job-phases",
       { job_id: Number(data.job_id), phase_id: Number(data.phase_id), active: true }, "PUT");
   });
+
+  // Load choices only when needed. Closing an open shift must still work
+  // after its original job or phase has been disabled.
+  function crewDialog(path, open) {
+    return run(async () => {
+      const choices = path ? await get(path) : null;
+      if (!$("board").hidden && location.pathname === "/board") open(choices);
+    });
+  }
+
+  $("add-phase").onclick = () => crewDialog("management/phase-options", addPhase);
+  $("phase-cancel").onclick = () => $("crew-phase").close();
+  $("crew-cancel").onclick = () => $("crew-punch").close();
+  $("crew-punch").onclose = () => $("crew-punch-form").reset();
+
+  function addPhase({ jobs, phases, job_phases }) {
+    const dialog = $("crew-phase");
+    const form = $("crew-phase-form");
+    form.reset();
+    const { job_id: job, phase_id: phase, name } = form.elements;
+    options(job, jobs, "Choose a job");
+    $("phase-help").textContent = jobs.length
+      ? "Choose an existing phase or create one for this job."
+      : "Ask an administrator to add or enable a job first.";
+    function selectPhase() {
+      $("phase-name").hidden = name.disabled = phase.value !== "new";
+      $("phase-confirm").disabled = !job.value || !phase.value;
+    }
+    job.onchange = () => {
+      const allowed = new Set(job_phases.filter(p => p.job_id === Number(job.value)).map(p => p.phase_id));
+      const choices = job.value ? phases.filter(p => !allowed.has(p.id)) : [];
+      if (job.value) choices.push({ id: "new", name: "Create new phase" });
+      options(phase, choices, "Choose a phase", choices.length === 1 ? "new" : "");
+      name.value = "";
+      selectPhase();
+    };
+    phase.onchange = selectPhase;
+    job.onchange();
+    onSubmit("crew-phase-form", data => {
+      if (!data.job_id || !data.phase_id) return;
+      const payload = { job_id: Number(data.job_id) };
+      if (data.phase_id === "new") payload.name = data.name.trim();
+      else payload.phase_id = Number(data.phase_id);
+      dialog.close();
+      write("Job phase", "management/job-phases", payload);
+    });
+    dialog.showModal();
+  }
+
+  function punchButton(worker, format) {
+    const closing = worker.entry_id != null;
+    const action = closing ? "Clock out" : "Clock in";
+    const control = button(action, () => crewDialog(closing ? null : "catalog", open));
+    control.className = "outline crew-action";
+    control.setAttribute("aria-label", action + " " + worker.worker_name + " #" + worker.worker_id);
+    control.setAttribute("aria-haspopup", "dialog");
+    return control;
+
+    function open(catalog) {
+      const form = $("crew-punch-form");
+      const dialog = $("crew-punch");
+      form.reset();
+      $("crew-person").textContent = worker.worker_name + " · #" + worker.worker_id;
+      $("crew-punch-title").textContent = action;
+      $("crew-confirm").textContent = action + " now";
+      $("crew-choices").hidden = closing;
+      if (closing) {
+        form.elements.job_id.disabled = form.elements.phase_id.disabled = true;
+        $("crew-shift").textContent = worker.job_name + " · " + worker.phase_name +
+          " · Since " + format.format(new Date(worker.started_at));
+      } else {
+        jobPicker(form, catalog.jobs);
+        $("crew-shift").textContent = catalog.jobs.length ? "" : "Add a phase to an active job first.";
+      }
+      $("crew-shift").hidden = !$("crew-shift").textContent;
+      $("crew-confirm").disabled = !closing && !catalog.jobs.length;
+      onSubmit("crew-punch-form", data => {
+        const payload = { worker_id: worker.worker_id, reason: data.reason };
+        if (closing) payload.entry_id = worker.entry_id;
+        else {
+          if (!data.job_id || !data.phase_id) return;
+          payload.job_id = Number(data.job_id);
+          payload.phase_id = Number(data.phase_id);
+        }
+        dialog.close();
+        const path = closing ? "management/clock-out" : "management/clock-in";
+        write(action + " · #" + worker.worker_id, path, payload);
+      });
+      dialog.showModal();
+    }
+  }
 
   async function board() {
     const { crew, on_clock, off_clock, server_time, timezone } = await get("board");
@@ -86,8 +177,9 @@ export function management({ get, write, reload }) {
     $("on-clock").replaceChildren();
     $("off-clock").replaceChildren();
     for (const worker of crew) {
+      const control = worker.can_clock ? punchButton(worker, format) : null;
       if (!worker.started_at) {
-        $("off-clock").append(element("li", worker.worker_name));
+        $("off-clock").append(item(worker.worker_name, control));
         continue;
       }
       const start = new Date(worker.started_at);
@@ -98,7 +190,9 @@ export function management({ get, write, reload }) {
       details.append(element("strong", worker.worker_name),
         element("p", worker.job_name + " · " + worker.phase_name),
         element("p", "Since " + format.format(start), "subtle"));
-      row.append(details, element("span", duration, "meta"));
+      const meta = element("div", duration, "meta");
+      if (control) meta.append(control);
+      row.append(details, meta);
       $("on-clock").append(row);
     }
     if (!on_clock) $("on-clock").append(element("li", "No open shifts.", "subtle"));
@@ -193,7 +287,7 @@ export function management({ get, write, reload }) {
     $("missed").onclick = () => addEntry(roster, jobs);
     totals(rows);
     $("crew").replaceChildren(...entries.map(entry =>
-      entryRow(entry, user.timezone, row => edit(row, jobs, user.timezone))));
+      entryRow(entry, user.timezone, row => edit(row, jobs, user.timezone), entry.can_revise)));
     if (!entries.length) $("crew").append(element("li", "No entries for these dates.", "subtle"));
   }
 
@@ -227,7 +321,8 @@ export function management({ get, write, reload }) {
     $("organization").elements.timezone.value = user.timezone;
     for (const [kind, records] of Object.entries({ jobs, phases, users })) {
       $(kind).replaceChildren(...records.map(row => {
-        const name = kind === "users" ? row.display_name + " (" + row.username + ") · " + row.role : row.name;
+        const role = row.role === "manager" ? "Supervisor" : row.role;
+        const name = kind === "users" ? row.display_name + " (" + row.username + ") · " + role : row.name;
         const self = kind === "users" && user.id === row.id;
         const action = row.active ? "Disable" : "Enable";
         const controls = element("div", undefined, "actions");

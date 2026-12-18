@@ -174,7 +174,12 @@ nav a:hover, nav [aria-current] { border-color: var(--ink); }
 .entries .meta { text-align: right; font: 500 .87rem/1.5 var(--mono); flex-shrink: 0; color: var(--blue); }
 .entries .meta .quiet { padding-right: 0; }
 .entries .voided { text-decoration: line-through; color: var(--muted); }
-#checked { margin-top: -.85rem; }
+.board-tools { margin-top: -.85rem; }
+.board-tools button { white-space: nowrap; }
+#crew-punch, #crew-phase { overflow-wrap: anywhere; }
+#crew-person { color: var(--blue); }
+.board-lists .crew-action { color: var(--blue); padding: .5rem .72rem; white-space: nowrap; }
+.board-lists .meta .crew-action { display: flex; margin-top: .48rem; }
 .board-lists { grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr); }
 .board-lists .working { background: var(--blue); color: var(--face); }
 .board-lists h2.pad { padding: 1rem 1.15rem; }
@@ -183,7 +188,7 @@ nav a:hover, nav [aria-current] { border-color: var(--ink); }
 #on-clock > li, #off-clock > li { padding-inline: 1.15rem; }
 #on-clock li { align-items: start; }
 #on-clock strong { font-size: 1.23rem; }
-#off-clock li { color: var(--muted); }
+#off-clock li { color: var(--muted); min-height: 4.2rem; padding-block: .65rem; }
 #setup, #reports { gap: 1.6rem; }
 #period { padding-block: 1.25rem 0; }
 #bounds { margin-bottom: -1.45rem; }

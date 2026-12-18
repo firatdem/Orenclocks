@@ -1,6 +1,6 @@
 # Orenclocks
 
-Orenclocks is a self-hosted time clock for small crews. Workers choose a job and phase on their phone. Managers can see who's working where, correct missed punches and export hours by job and phase.
+Orenclocks is a self-hosted time clock for small crews. Workers choose a job and phase on their phone. Supervisors can see who's working where, clock workers in and out, and export hours by job and phase.
 
 [Install with an agent](#install-with-an-agent) · [Install manually](#install-manually) · [View all screenshots](docs/screenshots.md) · [Read the engineering decisions](docs/decisions.md)
 
@@ -12,6 +12,14 @@ Orenclocks is a self-hosted time clock for small crews. Workers choose a job and
 *The same shift on the crew board and Sam’s phone. All records shown are fictional.*
 
 One installation serves one organization. Flask and PostgreSQL run without a hosted account, AI service or external runtime API. This pre-release has been tested locally with Docker Compose. See the [verification record](docs/verification.md) for coverage and remaining checks.
+
+## Who can do what
+
+- **Workers** use **Time clock** for their own shifts, phase changes and history.
+- **Supervisors** use **Crew → Add phase** to create or attach a phase on an existing job. To clock a worker in or out, choose the person and enter a reason. Use **Reports** to review or correct missed time.
+- **Admins** create jobs in **Setup**, manage assignments and accounts, and can clock other team members in or out. Close or correct any open shift before disabling an account.
+
+Existing Manager accounts appear as Supervisor after the [upgrade](docs/deployment.md#upgrade-and-rollback).
 
 ## What happens during a shift
 

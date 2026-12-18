@@ -5,7 +5,7 @@ import { dial } from "./dial.js";
 let session, currentEntry, clockTimer;
 let page = "clock";
 let busy = false;
-const admin = management({ get, write, reload });
+const admin = management({ get, write, reload, run });
 const authChanges = typeof BroadcastChannel === "function" ? new BroadcastChannel("orenclocks-auth") : null;
 const tabs = Array.from($("tabs").children);
 const requestedPage = () => tabs.find(tab => tab.pathname === location.pathname)?.dataset.page ?? "clock";
@@ -68,8 +68,7 @@ function signIn() {
   session = currentEntry = null;
   page = "clock";
   document.title = "Sign in · Orenclocks";
-  $("edit").close();
-  $("edit-user").close();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   $("workspace").hidden = $("account").hidden = $("tabs").hidden = true;
   $("signin").hidden = false;
   tickDevice();
@@ -79,7 +78,8 @@ function signIn() {
     selector.replaceChildren();
   for (const id of ["entries", "crew", "totals", "users", "jobs", "phases", "pairs", "pending",
                     "on-clock", "off-clock", "checked", "on-count", "off-count", "bounds",
-                    "current-job", "current-phase", "started", "edit-job", "user-heading", "person", "org", "zone"]) {
+                    "crew-person", "crew-shift", "current-job", "current-phase", "started",
+                    "edit-job", "user-heading", "person", "org", "zone"]) {
     $(id).replaceChildren();
   }
 }
@@ -119,9 +119,11 @@ function validAction({ method, path, key, secret, payload }) {
       !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key)) return false;
   if (method === "POST") {
     if (path === "admin/users") return secret === "password";
-    if (path === "management/entries" || /^entries\/[1-9]\d*\/(correct|void)$/.test(path))
+    if (["management/entries", "management/clock-in", "management/clock-out"].includes(path)
+        || /^entries\/[1-9]\d*\/(correct|void)$/.test(path))
       return secret === "reason";
-    return !secret && ["clock-in", "clock-out", "switch", "admin/jobs", "admin/phases"].includes(path);
+    return !secret && ["clock-in", "clock-out", "switch", "admin/jobs", "admin/phases",
+      "management/job-phases"].includes(path);
   }
   if (method === "PATCH") {
     if (/^admin\/users\/[1-9]\d*$/.test(path)) return !secret || secret === "password";
@@ -366,8 +368,7 @@ for (const tab of tabs) {
   };
 }
 window.addEventListener("popstate", () => {
-  $("edit").close();
-  $("edit-user").close();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   if (busy) navigationQueued = true;
   else reload();
 });

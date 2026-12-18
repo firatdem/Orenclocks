@@ -1,13 +1,14 @@
 """Session and sign-in queries. Principal and organization are always read together."""
 
 
-def actor(conn, token_hash, lock_for=None):
+def actor(conn, token_hash, lock_for=None, lock_with=None):
     if lock_for:
         # Keep the same user -> session order used by password resets. The next
         # statement then sees session revocations committed while we waited.
+        # Two administrators may target one another. Lock both in stable ID order.
         conn.execute(
-            "SELECT id FROM users WHERE org_id=%s AND id=%s FOR UPDATE",
-            (lock_for["org_id"], lock_for["id"]),
+            "SELECT id FROM users WHERE org_id=%s AND id IN (%s,%s) ORDER BY id FOR UPDATE",
+            (lock_for["org_id"], lock_for["id"], lock_with),
         )
     return conn.execute(
         """

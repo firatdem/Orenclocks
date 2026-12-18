@@ -97,7 +97,10 @@
         </div>
       </section>
       <section class="stack" id="board" aria-label="Crew" hidden>
-        <p class="subtle" id="checked"></p>
+        <div class="row board-tools">
+          <p class="subtle" id="checked"></p>
+          <button id="add-phase" class="outline" aria-haspopup="dialog">Add phase</button>
+        </div>
         <div class="columns board-lists">
           <div class="card">
             <h2 class="pad row working">On the clock <span id="on-count"></span></h2>
@@ -179,7 +182,7 @@
               <label>Username<input name="username" required pattern="[a-z0-9_.\-]{3,64}" maxlength="64"
                 autocapitalize="none" autocomplete="off" title="3–64 lowercase letters, numbers, periods, underscores or hyphens"></label>
               <label>Role<select name="role"><option value="worker">Worker</option>
-                <option value="manager">Manager</option><option value="admin">Admin</option></select></label>
+                <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
             </div>
             <div class="line">
               <label>Password<input type="password" name="password" required minlength="12" maxlength="128"
@@ -192,6 +195,38 @@
       </section>
     </div>
   </main>
+  <dialog id="crew-punch" aria-labelledby="crew-punch-title" aria-describedby="crew-person crew-shift">
+    <form id="crew-punch-form" class="pad stack" method="post" autocomplete="off">
+      <div>
+        <p class="eyebrow" id="crew-person"></p>
+        <h2 id="crew-punch-title"></h2>
+      </div>
+      <p id="crew-shift"></p>
+      <div class="stack" id="crew-choices">
+        <label>Job<select name="job_id" required></select></label>
+        <label>Phase<select name="phase_id" required></select></label>
+      </div>
+      <label>Reason<input name="reason" required maxlength="500" pattern=".*\S.*"></label>
+      <p class="subtle">The audit history records the current time, your account and the reason.</p>
+      <div class="line">
+        <button type="submit" class="primary" id="crew-confirm"></button>
+        <button type="button" class="quiet" id="crew-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="crew-phase" aria-labelledby="crew-phase-title">
+    <form id="crew-phase-form" class="pad stack" method="post">
+      <h2 id="crew-phase-title">Add phase to a job</h2>
+      <p class="subtle" id="phase-help">Choose an existing phase or create one for this job.</p>
+      <label>Job<select name="job_id" required></select></label>
+      <label>Phase<select name="phase_id" required disabled></select></label>
+      <label hidden id="phase-name">New phase name<input name="name" required maxlength="100" pattern=".*\S.*" disabled></label>
+      <div class="line">
+        <button type="submit" class="primary" id="phase-confirm" disabled>Add phase</button>
+        <button type="button" class="quiet" id="phase-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="edit" aria-labelledby="edit-name">
     <form id="correction" class="pad stack">
       <h2 id="edit-name">Correct entry</h2>
@@ -216,7 +251,7 @@
       <h2 id="user-heading">Edit account</h2>
       <label>Display name<input name="display_name" required maxlength="100"></label>
       <label>Role<select name="role"><option value="worker">Worker</option>
-        <option value="manager">Manager</option><option value="admin">Admin</option></select></label>
+        <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
       <label>New password (optional)<input type="password" name="password" minlength="12" maxlength="128"
         autocomplete="new-password" placeholder="Leave empty to keep the password"></label>
       <p class="subtle">Changing a password or role signs this person out on all devices.</p>

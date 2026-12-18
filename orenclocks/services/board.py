@@ -3,6 +3,21 @@
 from orenclocks.db import connect
 from orenclocks.errors import Problem
 from orenclocks.repositories import board
+from orenclocks.repositories.management import lock_user
+
+
+def _can_clock(actor_id, role, worker_id, worker_role):
+    return actor_id != worker_id and (role == "admin" or (role == "manager" and worker_role == "worker"))
+
+
+def authorize_punch(conn, actor, worker_id):
+    """Check the current relationship before returning even a saved receipt."""
+    member = lock_user(conn, actor["org_id"], worker_id)
+    if not member:
+        raise Problem(404, "not_found", "Crew member not found.")
+    if not _can_clock(actor["id"], actor["role"], member["id"], member["role"]):
+        raise Problem(403, "forbidden", "You cannot clock this person in or out.")
+    return member
 
 
 def snapshot(actor):
@@ -15,6 +30,9 @@ def snapshot(actor):
     on_clock = 0
     for member in crew:
         del member["as_of"]
+        member["can_clock"] = _can_clock(
+            actor["id"], member.pop("viewer_role"), member["worker_id"], member.pop("worker_role")
+        )
         if member["started_at"] is not None:
             member["started_at"] = member["started_at"].isoformat()
             on_clock += 1

@@ -6,6 +6,7 @@ def roster(conn, actor):
     # A job archived mid-shift should still be visible until that shift closes.
     return conn.execute(
         """SELECT statement_timestamp() AS as_of, u.id AS worker_id, u.display_name AS worker_name,
+                  u.role AS worker_role, viewer.role AS viewer_role, e.id AS entry_id,
                   e.job_id, j.name AS job_name, e.phase_id, p.name AS phase_name, e.started_at
            FROM users u
            JOIN users viewer ON viewer.org_id = u.org_id AND viewer.id = %s

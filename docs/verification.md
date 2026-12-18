@@ -6,7 +6,10 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 
 | Check | Evidence |
 | --- | --- |
-| Automated suite | 40 passed in Docker. 35 application cases and five operator safety cases. The separate Gunicorn image passed both health checks |
+| Automated suite | 56 passed in Docker. 51 application cases and five operator safety cases. The separate Gunicorn image passed both health checks |
+| Supervisor controls | In separate Chrome sessions, a supervisor created a phase, reused it on another job and clocked a worker in and out. The job creation endpoint returned 403. A worker's phase switch invalidated an older clock-out dialog. A lost clock-out reply replayed after reload with the same key and re-entered reason |
+| Deactivation | The admin received 409 during an open shift. The worker retained access. After clock-out, disabling the account revoked the worker's session. Re-enabling restored the worker off duty |
+| Upgrade to migration 003 | Reproduced an inactive account with open time on the earlier version. Migration stopped at version 002. After the fictional account was reactivated on the previous revision, migration preserved all 19 entries including five open shifts. A later isolated restore passed with 21 entries and all three migrations |
 | SQL migrations | Empty startup, repeated migration, upgrade to the operator audit migration, schema readiness |
 | Authentication | First admin, password reset, expiry of login throttling, session revocation while waiting for a lock, role checks before replay, strict logout validation and rejection of a revoked session cookie |
 | Time and retry semantics | Same and different keys in parallel, changed body and operation, stale target, saved rejection, expired tombstone, lock timeout, audit failure and commit acknowledgement loss |

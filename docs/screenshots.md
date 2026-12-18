@@ -14,7 +14,7 @@ Zoe selects Rough-in at Bridge House. Sam is already wiring Birch Library and ca
 
 ## Find the crew
 
-Five people are on the clock. The manager can see each assignment, when it started and how long it has been open. The timestamp shows when the board was last refreshed.
+Five people are on the clock. Rosa can clock a worker in or out, or add a phase to an existing job. As a supervisor, she uses **Time clock** for her own shift. The timestamp shows when she last refreshed the board.
 
 ![Five crew members on the clock across four jobs and eight people off the clock](screenshots/crew.png)
 

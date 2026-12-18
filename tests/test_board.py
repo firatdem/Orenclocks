@@ -20,13 +20,16 @@ def test_board_is_read_only_scoped_and_uncached(app, seed):
         assert set(member) == {
             "worker_id",
             "worker_name",
+            "can_clock",
+            "entry_id",
             "job_id",
             "job_name",
             "phase_id",
             "phase_name",
             "started_at",
         }
-        assert member["started_at"] is None
+        assert member["started_at"] is None and member["entry_id"] is None
+        assert member["can_clock"] is (member["worker_id"] != seed["admin_id"])
 
 
 def test_board_tracks_switch_archive_and_clock_out(app, seed):
@@ -38,11 +41,17 @@ def test_board_tracks_switch_archive_and_clock_out(app, seed):
     entry = send(worker, "/api/clock-in", pair).json["entry"]
     board = manager.get("/api/board").json
     assert board["on_clock"] == 1 and board["off_clock"] == 3
+    assert {m["worker_id"] for m in board["crew"] if m["can_clock"]} == {
+        seed["worker_id"],
+        seed["worker2_id"],
+    }
     assert datetime.fromisoformat(board["server_time"]) >= datetime.fromisoformat(entry["started_at"])
     assert board["crew"][0] == {
         **pair,
         "worker_id": seed["worker_id"],
         "worker_name": "Worker",
+        "entry_id": entry["id"],
+        "can_clock": True,
         "job_name": "Bridge House",
         "phase_name": "Rough-in",
         "started_at": entry["started_at"],
@@ -54,11 +63,14 @@ def test_board_tracks_switch_archive_and_clock_out(app, seed):
     board = manager.get("/api/board").json
     assert len(board["crew"]) == 4 and board["on_clock"] == 1
     assert board["crew"][0]["phase_name"] == "Finishing"
+    assert board["crew"][0]["entry_id"] == current["id"]
     assert board["crew"][0]["started_at"] == current["started_at"]
     assert send(worker, "/api/clock-out", {"entry_id": current["id"]}).status_code == 200
     board = manager.get("/api/board").json
     assert board["on_clock"] == 0 and board["off_clock"] == 4
-    assert all(m["job_name"] is None and m["phase_name"] is None for m in board["crew"])
+    assert all(
+        m["entry_id"] is None and m["job_name"] is None and m["phase_name"] is None for m in board["crew"]
+    )
 
 
 def test_board_excludes_inactive_accounts_and_voided_open_entries(app, seed):

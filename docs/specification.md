@@ -22,13 +22,15 @@ There is one distinct worker across the job. Adding the two phase-level worker c
 | Page | Who can use it | What it does |
 | --- | --- | --- |
 | `/` | Every active account | Sign in, refresh status, clock in or out, switch phase and see the most recent 100 personal entries including voids |
-| `/board` | Manager, administrator | Read the active roster, open job, phase, start and elapsed time. Refresh explicitly for the latest snapshot |
-| `/reports` | Manager, administrator | Review crew entries, filter dates, see completed hours, download CSV, record missed time, correct or void |
+| `/board` | Supervisor, administrator | Check the active roster, clock someone in or out and add phases to existing jobs. Refresh for the latest snapshot |
+| `/reports` | Supervisor, administrator | Review crew entries, filter dates, see completed hours, download CSV, record missed time, correct or void |
 | `/setup` | Administrator | Set name and time zone, manage users, roles and passwords, create or rename jobs and phases, enable allowed pairs |
 
-The four page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. All roles can clock their own work. Managers can record or repair time for another worker only through the reason-bearing management operations.
+The four page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. The Supervisor label uses the existing `manager` role in the API and database.
 
-The owner creates the first organization and administrator together from a terminal. There is no public registration endpoint. Deactivation, password changes and role changes revoke the affected sessions. Administrators cannot disable or demote themselves. Before disabling a worker, resolve open time or locate it afterward in the period's crew entries. The board excludes inactive accounts.
+Every role uses the personal clock for its own shifts. Supervisors can punch for active workers. Administrators can punch for any other active team member. The server checks the target role again before replay. An assisted punch requires a reason, uses database time and records the signed-in actor separately from the worker. An open entry for another supervisor or administrator also requires administrator access to close or void through Reports. Completed time remains available for the usual audited corrections.
+
+The owner creates the first organization and administrator together from a terminal. There is no public registration endpoint. Deactivation, password changes and role changes revoke the affected sessions. Administrators cannot disable or demote themselves. Attempting to disable someone with an open, nonvoided shift returns 409 `open_shift`. The account stays active and visible on Crew. Close the shift or correct it in Reports, then submit a new disable action with a fresh key.
 
 ## One clock-in
 
@@ -78,14 +80,18 @@ Send the HttpOnly session cookie on all authenticated requests. Include `X-CSRF-
 
 An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_at`, `voided_at` and `replaces_id`. Personal responses include the job and phase names. Time values are ISO 8601 instants with a UTC offset, or null where appropriate. Normal punches never accept timestamps from the browser.
 
-### Manager and administrator operations
+### Supervisor and administrator operations
 
 | Method and path | Input | Result |
 | --- | --- | --- |
-| `GET /api/board` | None | Snapshot time, time zone, on/off counts, active crew and open assignments |
+| `GET /api/board` | None | Snapshot time, time zone, on/off counts and active crew. Each member has a nullable `entry_id` and a viewer-specific `can_clock` flag |
+| `GET /api/management/phase-options` | None | Active jobs, including unassigned jobs, active phases and enabled pairs |
+| `POST /api/management/job-phases` | `job_id` and exactly one of `phase_id` or `name` | 201, link an existing active phase or create and link a new phase atomically. Duplicate names and enabled pairs return 409 |
+| `POST /api/management/clock-in` | `worker_id, job_id, phase_id, reason` | 201, the worker's new open entry |
+| `POST /api/management/clock-out` | `worker_id, entry_id, reason` | Close only that worker's specified open entry. A stale target returns 409 |
 | `GET /api/reports` | `start, end` | Rows with job and phase IDs and names, `entry_count`, `distinct_workers` and `total_hours` |
 | `GET /api/reports.csv` | Same dates | Same totals with period and time zone, escaped for spreadsheet use |
-| `GET /api/management/entries` | Same dates | Nonvoided crew entries including open time and worker names |
+| `GET /api/management/entries` | Same dates | Nonvoided crew entries including open time, worker names and the viewer's `can_revise` permission |
 | `POST /api/management/entries` | `worker_id, job_id, phase_id, started_at, ended_at, reason` | 201, audited complete missed entry |
 | `POST /api/entries/{id}/correct` | `reason` and changed time, job or phase fields | 201, replacement referencing original |
 | `POST /api/entries/{id}/void` | `reason` | 200, voided entry |
@@ -128,7 +134,7 @@ The request fingerprint is an HMAC over canonical JSON. The operation is checked
 1. A opens a shift. B is rejected because A is open. Closing A and retrying B replays 409. There are zero open shifts.
 2. An 8 a.m. clock-in commits and its response is lost. Another device clocks out at 4 p.m. A 4:05 retry of the morning key returns the original 201. The separate status call reports zero open shifts.
 
-A phone tap that never reached the server creates no historical record. A manual retry may execute for the first time at the current server time. The interface warns about this before retry. A manager can record verified missed time separately with a reason.
+A phone tap that never reached the server creates no historical record. A manual retry may execute for the first time at the current server time. The interface warns about this before retry. A supervisor can record verified missed time separately with a reason.
 
 ## Periods and costing
 
@@ -153,7 +159,7 @@ Reports use `start=YYYY-MM-DD&end=YYYY-MM-DD` with an exclusive end. Convert eac
 | `action_receipts` | Scoped UUID, operation, keyed fingerprint, response and expiry. Deferred trigger rejects unfinished claims |
 | `schema_migrations` | Ordered SQL file names, SHA-256 checksums and application time |
 
-A partial unique index permits at most one open, nonvoided row per worker. A GiST exclusion constraint prevents overlapping nonvoided intervals for a worker, including historical corrections. Half-open intervals allow adjacent assignments. Clock-out updates only the requested ID matching the actor, organization and still-valid open state.
+A partial unique index permits at most one open, nonvoided row per worker. An additional foreign key requires an active account for that row. A GiST exclusion constraint prevents overlapping nonvoided intervals for a worker, including historical corrections. Half-open intervals allow adjacent assignments. Clock-out checks the organization, authorized worker, expected entry ID and still-valid open state.
 
 ## Hosting and boundaries
 

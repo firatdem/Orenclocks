@@ -123,6 +123,11 @@ if __name__ == "__main__":
     except Problem as exc:
         raise SystemExit(exc.message) from None
     except psycopg.Error as exc:
+        if exc.diag.constraint_name == "open_shift_active_worker":
+            raise SystemExit(
+                "An inactive account has open time. Resolve the open entry on the previous "
+                "revision before migrating. See the upgrade guide."
+            ) from None
         raise SystemExit(
             f"Database operation failed ({exc.sqlstate or 'connection'}). Check configuration and schema."
         ) from None

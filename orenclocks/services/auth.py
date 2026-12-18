@@ -23,8 +23,8 @@ def keyed_digest(purpose, value):
     return hmac.new(key, (purpose + ":" + value).encode(), "sha256").hexdigest()
 
 
-def identify(conn, token_hash, lock_for=None):
-    row = repo.actor(conn, token_hash, lock_for)
+def identify(conn, token_hash, lock_for=None, lock_with=None):
+    row = repo.actor(conn, token_hash, lock_for, lock_with)
     if not row:
         raise Problem(401, "unauthorized", "Sign in to continue.")
     return row

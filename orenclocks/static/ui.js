@@ -34,7 +34,7 @@ export function jobPicker(form, jobs, selectedJob, selectedPhase, excludePhase) 
   if (selectedPhase) phase.value = String(selectedPhase);
 }
 
-export function entryRow(entry, zone, edit) {
+export function entryRow(entry, zone, edit, canRevise = true) {
   const start = new Date(entry.started_at);
   const end = entry.ended_at && new Date(entry.ended_at);
   const format = (date, showDay = true) => date.toLocaleString("en-US", {
@@ -53,7 +53,7 @@ export function entryRow(entry, zone, edit) {
   const minutes = Math.round((end - start) / 60000);
   const duration = minutes ? Math.floor(minutes / 60) + "h " + (minutes % 60) + "m" : "<1m";
   const meta = element("div", entry.voided_at ? "Voided" : end ? duration : "Active", "meta");
-  if (edit) meta.append(element("br"), button("Edit", () => edit(entry)));
+  if (edit && canRevise) meta.append(element("br"), button("Edit", () => edit(entry)));
   item.append(info, meta);
   return item;
 }

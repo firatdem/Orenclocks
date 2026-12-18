@@ -113,6 +113,10 @@ If the original signing key is unavailable, stop and review pending actions with
 
 ## Upgrade and rollback
 
+**Before migration 003**, review existing Manager accounts. They will appear as Supervisor and gain permission to add phases to existing jobs and clock workers in and out. Job creation stays with administrators.
+
+Earlier versions could leave an inactive account with an open shift. Migration 003 checks all existing rows and rolls back if it finds one. Keep the old checkout and backup. Use that revision's **Reports → Crew entries** for a period covering the start of the shift. Record the verified end time with a correction and reason, or reactivate the account only if it should still be active. Never invent a closing time. Retry the upgrade after reconciliation. The new stored column can rewrite the time entries table, so allow space and a maintenance window.
+
 1. Record the installed revision and image identifiers, current project ID and PostgreSQL major version. Keep the previous checkout and image available. Read migration notes and rehearse with a restored copy.
 2. Schedule downtime and block writes at the proxy. Take a final backup and run `restore-test` with the old revision. Stop the old stack with `python ops/clock.py stop`.
 3. Switch to the reviewed revision, preserving the same protected config and project ID. Run `config-check`, `db-up`, `migrate`, `up` and `verify` in order using the wrapper. Check representative records before reopening ingress.

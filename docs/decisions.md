@@ -42,7 +42,7 @@ A new action after a conflict needs a new key. Full responses expire after 90 da
 
 ## 6. Corrections and audit integrity
 
-An in-place edit would erase what the worker recorded. Void the previous row, link a replacement, and require an explanation and audit event in the same transaction. An entirely missed interval has its own audited manager operation. A time-only correction may keep a historical assignment. A reassignment must be valid now. Terminal password recovery uses the affected user as the audit target with no signed-in actor.
+An in-place edit would erase what the worker recorded. Void the previous row, link a replacement, and require an explanation and audit event in the same transaction. An entirely missed interval has its own audited supervisor operation. A time-only correction may keep a historical assignment. A reassignment must be valid now. Terminal password recovery uses the affected user as the audit target with no signed-in actor.
 
 This grows history and requires explicit exclusion of voids. The trigger prevents ordinary modification of audit rows. An operator with ownership rights can alter the database. Consider independent retention or a separate migration role if stronger tamper resistance becomes necessary.
 
@@ -63,3 +63,19 @@ Automatic schema upgrades during web startup risk races and make rollbacks harde
 A generated project name prevents accidental reuse of a volume. Operator secrets and dumps live outside version control. Startup is more involved than a single container. Review the migration runner when an upgrade needs long-running backfills or nontransactional DDL.
 
 [Database runner](../orenclocks/db.py) · [Operator commands](../ops/clock.py) · [Wrapper tests](../ops/test_operator.py) · [Recovery drill](verification.md)
+
+## 9. Supervised work
+
+A worker whose phone is unavailable still needs an accurate start time. Giving supervisors full Setup access would also let them change roles and reset passwords. Crew offers two narrower operations. Supervisors can attach an existing or new phase to an active job and can act on a worker's live shift. The existing `manager` role keeps its stored identifier. Job creation, global phase changes and assignment removal remain administrative.
+
+The actor owns the receipt and audit event. The worker owns the entry. Both user rows are locked in ID order, and the server verifies the target before replay. Supervisor punches use the same time rules as personal punches and include a reason. This adds a confirmation step and can briefly queue competing requests. Revisit if separate crews need different supervisor assignments within an organization.
+
+[Crew permissions](../orenclocks/services/board.py) · [Clock rules](../orenclocks/services/clock.py) · [Phase rules](../orenclocks/services/phases.py) · [Live shift tests](../tests/test_supervised_clock.py) · [Phase tests](../tests/test_supervisor_phases.py)
+
+## 10. Account deactivation
+
+Removing a worker from the board mid-shift can hide open time. Automatically ending the shift would guess when the work ended. Reject the disable action until the entry is closed or corrected. The account stays active, so an urgent access removal requires prompt resolution of the shift.
+
+PostgreSQL enforces the rule even for a direct database write. An open, nonvoided entry generates a true value that must match its worker's active flag. A closed or voided entry generates NULL, so it retains its worker reference without requiring the account to stay active. This costs an extra index and a table rewrite at upgrade. Revisit if the product needs a separate emergency sign-in suspension.
+
+[Database constraint](../migrations/003_active_worker.sql) · [Account changes](../orenclocks/services/management.py) · [Direct SQL tests](../tests/test_clock.py) · [Deactivation races](../tests/test_supervised_clock.py)

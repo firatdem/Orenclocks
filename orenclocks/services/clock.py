@@ -47,28 +47,48 @@ def _entry(conn, actor, entry_id):
     return _serialize(repo.entry(conn, actor, entry_id))
 
 
-def change(conn, actor, op, data):
-    previous = current(conn, actor)
+def change(conn, actor, op, data, *, member=None, reason=None):
+    # The target scopes entry queries. The signed-in actor always owns the audit and receipt.
+    worker = actor
+    action = op
+    if member is not None:
+        if not member["active"]:
+            raise Problem(409, "inactive_worker", "This crew member is inactive. Refresh Crew.")
+        worker = {"org_id": actor["org_id"], "id": member["id"]}
+        action = "crew." + op
+    previous = current(conn, worker)
     if op != "clock-in" and (not previous or previous["id"] != data["entry_id"]):
-        raise Problem(409, "stale_entry", "That shift is no longer open. Refresh your status.")
+        raise Problem(409, "stale_entry", "That shift is no longer open. Refresh to check the current shift.")
     if op != "clock-out":
         authorize_pair(conn, actor, data)
         if op == "clock-in" and previous:
-            raise Problem(409, "already_clocked_in", "You already have an open shift.")
+            message = (
+                "This person already has an open shift." if member else "You already have an open shift."
+            )
+            raise Problem(409, "already_clocked_in", message)
         if op == "switch" and all(data[k] == previous[k] for k in ("job_id", "phase_id")):
             raise Problem(409, "unchanged_phase", "Choose a different job or phase.")
 
     at = instant(conn)
     if op != "clock-in":
-        closed = repo.close_entry(conn, actor, data, at)
+        closed = repo.close_entry(conn, worker, data, at)
         if not closed:
             raise Problem(409, "stale_entry", "This entry cannot be closed. Check your status.")
-        entry = _entry(conn, actor, closed["id"])
-        audit(conn, actor, op + ".close", "time_entry", closed["id"], before=previous, after=entry)
+        entry = _entry(conn, worker, closed["id"])
+        audit(
+            conn,
+            actor,
+            action + ".close",
+            "time_entry",
+            closed["id"],
+            before=previous,
+            after=entry,
+            reason=reason,
+        )
         if op == "clock-out":
             return {"entry": entry}, 200
 
-    created = repo.open_entry(conn, actor, data, at)
-    entry = _entry(conn, actor, created["id"])
-    audit(conn, actor, op + ".open", "time_entry", created["id"], after=entry)
+    created = repo.open_entry(conn, worker, data, at)
+    entry = _entry(conn, worker, created["id"])
+    audit(conn, actor, action + ".open", "time_entry", created["id"], after=entry, reason=reason)
     return {"entry": entry}, 201

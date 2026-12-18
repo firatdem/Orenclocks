@@ -173,7 +173,7 @@ def report(conn, org, bounds):
 
 def entries(conn, org, bounds):
     return conn.execute(
-        """SELECT e.id, e.worker_id, u.display_name AS worker_name,
+        """SELECT e.id, e.worker_id, u.display_name AS worker_name, u.role AS worker_role,
                   e.job_id, j.name AS job_name, e.phase_id, p.name AS phase_name,
                   e.started_at, e.ended_at, e.replaces_id
            FROM time_entries e
@@ -189,18 +189,21 @@ def entries(conn, org, bounds):
 def lock_entry(conn, org, entry_id):
     # Serialize with punches on the same worker. Re-read the entry after obtaining the lock.
     worker = conn.execute(
-        """SELECT u.id FROM users u JOIN time_entries e
+        """SELECT u.id, u.role FROM users u JOIN time_entries e
              ON u.id = e.worker_id AND u.org_id = e.org_id
            WHERE e.org_id = %s AND e.id = %s FOR UPDATE OF u""",
         (org, entry_id),
     ).fetchone()
     if worker is None:
         return None
-    return conn.execute(
+    entry = conn.execute(
         """SELECT id, worker_id, job_id, phase_id, started_at, ended_at, voided_at, replaces_id
            FROM time_entries WHERE org_id = %s AND id = %s FOR UPDATE""",
         (org, entry_id),
     ).fetchone()
+    if entry:
+        entry["worker_role"] = worker["role"]
+    return entry
 
 
 def void_entry(conn, org, entry_id, now):

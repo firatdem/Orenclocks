@@ -2,6 +2,7 @@
 
 import hmac
 import json
+from functools import partial
 
 from psycopg.errors import ExclusionViolation, UniqueViolation
 
@@ -9,6 +10,7 @@ from orenclocks.db import connect
 from orenclocks.errors import Problem
 from orenclocks.repositories import receipts
 from orenclocks.services.auth import identify, keyed_digest
+from orenclocks.services.board import authorize_punch
 
 
 def _replay(saved, operation, fingerprint):
@@ -39,15 +41,18 @@ def _apply(conn, change):
         return Problem(409, *errors[exc.diag.constraint_name]).body, 409
 
 
-def perform(actor, token_hash, key, operation, payload, change):
+def perform(actor, token_hash, key, operation, payload, change, *, crew_member_id=None):
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
     fingerprint = keyed_digest("action", canonical)
     identity = (actor["org_id"], actor["id"], key)
     with connect() as conn:
         # Order requests for this worker and re-check permission before any replay.
-        current = identify(conn, token_hash, lock_for=actor)
+        current = identify(conn, token_hash, lock_for=actor, lock_with=crew_member_id)
         if any(current[k] != actor[k] for k in ("org_id", "id", "role")):
             raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
+        if crew_member_id is not None:
+            member = authorize_punch(conn, current, crew_member_id)
+            change = partial(change, member=member)
         saved = receipts.claim(conn, identity, operation, fingerprint)
         if saved is None:
             result, status = _apply(conn, change)

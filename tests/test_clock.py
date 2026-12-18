@@ -211,10 +211,26 @@ def test_expired_key_tombstone_is_permanent(app, worker, seed, db):
 
 def test_unauthorized_before_replay(worker, seed, db):
     key = uuid4()
-    send(worker, IN, pair(seed), key)
+    entry = send(worker, IN, pair(seed), key).json["entry"]
+    assert send(worker, OUT, {"entry_id": entry["id"]}).status_code == 200
     db.execute("UPDATE users SET active=false WHERE id=%s", (seed["worker_id"],))
     assert send(worker, IN, pair(seed), key).status_code == 401
-    assert counts(db) == (1, 1, 1)
+    assert counts(db) == (1, 2, 2)
+
+
+def test_database_requires_an_active_worker_only_for_open_time(worker, seed, db):
+    entry = send(worker, IN, pair(seed)).json["entry"]
+    disable = "UPDATE users SET active=false WHERE id=%s"
+    uid = (seed["worker_id"],)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as exc:
+        db.execute(disable, uid)
+    assert exc.value.diag.constraint_name == "open_shift_active_worker"
+    assert state(worker) == entry
+    assert send(worker, OUT, {"entry_id": entry["id"]}).status_code == 200
+    db.execute(disable, uid)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        db.execute("UPDATE time_entries SET ended_at=NULL WHERE id=%s", (entry["id"],))
+    assert db.execute("SELECT ended_at FROM time_entries").fetchone()["ended_at"] is not None
 
 
 def test_database_audit_failure_rolls_back_switch_and_key(worker, seed, db):

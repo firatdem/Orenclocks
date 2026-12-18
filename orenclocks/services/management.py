@@ -90,6 +90,13 @@ def update_user(conn, actor, user_id, changes):
             and not repo.has_other_admin(conn, org, user_id)
         ):
             raise Problem(409, "last_admin", "Keep at least one active administrator.")
+    if before["active"] and not updated["active"] and clock.current(conn, {"org_id": org, "id": user_id}):
+        raise Problem(
+            409,
+            "open_shift",
+            "This person is still clocked in. Clock them out in Crew or correct the open entry "
+            "in Reports, then disable the account again.",
+        )
     password_changed = "password_hash" in changes
     after = repo.update_user(conn, org, user_id, updated)
     if password_changed or any(before[k] != after[k] for k in ("role", "active")):
@@ -164,9 +171,21 @@ def _entry_json(row):
     return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in row.items()}
 
 
+def _can_revise(actor, entry, worker_role):
+    # Correcting or voiding an open entry also ends a live shift.
+    return (
+        entry["ended_at"] is not None
+        or actor["role"] == "admin"
+        or entry["worker_id"] == actor["id"]
+        or worker_role == "worker"
+    )
+
+
 def entries(actor, bounds):
     with connect() as conn:
         rows = repo.entries(conn, actor["org_id"], bounds)
+    for row in rows:
+        row["can_revise"] = _can_revise(actor, row, row.pop("worker_role"))
     return [_entry_json(row) for row in rows]
 
 
@@ -213,6 +232,8 @@ def revise_entry(conn, actor, entry_id, reason, changes=None):
     """Void or atomically void-and-replace. The action savepoint covers both writes."""
     org = actor["org_id"]
     original = _found(repo.lock_entry(conn, org, entry_id))
+    if not _can_revise(actor, original, original.pop("worker_role")):
+        raise Problem(403, "forbidden", "Only an administrator can end this person's shift.")
     if original["voided_at"] is not None:
         raise Problem(409, "already_voided", "This entry has already been voided or replaced.")
     now = clock.instant(conn)
