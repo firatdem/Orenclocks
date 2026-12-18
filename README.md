@@ -2,7 +2,16 @@
 
 Orenclocks is a self-hosted time clock for small crews. Workers choose a job and phase on their phone. Managers can see who's working where, correct missed punches and export hours by job and phase.
 
-One installation serves one organization. The Flask application and PostgreSQL run without a hosted account, AI service or external runtime API. This pre-release has been tested locally with Docker Compose. See the [verification record](docs/verification.md) for coverage and remaining checks.
+[Install with an agent](#install-with-an-agent) · [Install manually](#install-manually) · [View all screenshots](docs/screenshots.md) · [Read the engineering decisions](docs/decisions.md)
+
+<p align="center">
+  <img src="docs/screenshots/crew.png" width="71%" alt="Crew board with five people clocked in, including Sam Lee working on wiring at Birch Library">
+  <img src="docs/screenshots/mobile-clock.png" width="25%" alt="Sam's phone showing Wiring at Birch Library, the earlier Rough-in entry and the Change phase button">
+</p>
+
+*The same shift on the crew board and Sam’s phone. All records shown are fictional.*
+
+One installation serves one organization. Flask and PostgreSQL run without a hosted account, AI service or external runtime API. This pre-release has been tested locally with Docker Compose. See the [verification record](docs/verification.md) for coverage and remaining checks.
 
 ## What happens during a shift
 
@@ -13,27 +22,67 @@ Sam clocks in at 8 a.m., changes phase at 11 a.m. and clocks out at 4 p.m. The c
 | Bridge House | Rough-in | 1 | 1 | 3 |
 | Bridge House | Finishing | 1 | 1 | 5 |
 
-If Sam's phone lost the 8 a.m. response and retries that action at 4:05 p.m., the server returns the original clock-in receipt. Sam stays clocked out. The [clock tests](tests/test_clock.py) reproduce this case with two sessions, and the [engineering decisions](docs/decisions.md) explain how PostgreSQL protects each action.
+Suppose Sam's phone lost the 8 a.m. response and Sam clocked out on another device. When the phone retries the morning action at 4:05 p.m., the server returns the original receipt. Sam stays clocked out. See the [two-session tests](tests/test_clock.py) and the [phase report](docs/screenshots/phase-report.png).
 
-## Try it on one host
+## Install with an agent
 
-Use a trusted checkout or unpack the source archive into a persistent directory. From the directory containing `compose.yaml`, use Python 3.10+ on the host, Docker with Linux containers and the Docker Compose plugin. Use `python3` if your host has no `python` command. Review [the operator guide](docs/deployment.md) before touching existing data.
+Paste this into a coding agent with access to the repository and a terminal on your computer.
+
+```text
+Install https://github.com/firatdem/Orenclocks on this computer for local use.
+Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
+data and let me enter my admin credentials privately. Verify it and give me the URL.
+```
+
+The agent handles the setup commands. You enter the first administrator details in a private terminal and confirm sign-in. For a different host or HTTPS, see the [operator prompts](docs/operator-prompt.md).
+
+## Install manually
+
+Start in a persistent directory on the computer that will run Orenclocks. You need Git or a source archive, Python 3.10+, Docker with Linux containers and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. If an installation already exists, follow the [operator guide](docs/deployment.md) before making changes.
+
+Clone the repository or open the extracted folder containing `compose.yaml`.
+
+```sh
+git clone https://github.com/firatdem/Orenclocks.git
+cd Orenclocks
+```
+
+For a fresh local installation, initialize the configuration and database. If port 8000 is busy, append `--port 8010` to the first command and use that port below.
 
 ```sh
 python ops/clock.py init --local
 python ops/clock.py config-check
 python ops/clock.py db-up
 python ops/clock.py migrate
+```
+
+Run this step on its own. Enter your organization, an IANA time zone such as `America/Denver`, your administrator username, display name and password in the terminal. Keep the generated `.env` private.
+
+```sh
 python ops/clock.py create-admin
+```
+
+After the administrator is created, start and verify the app.
+
+```sh
 python ops/clock.py up
 python ops/clock.py verify
 ```
 
-The owner types the first administrator password privately at the terminal. Keep the generated `.env` safe. Open [Orenclocks on this host](http://127.0.0.1:8000). This local configuration is reachable only on that host. Remote phones require [production HTTPS setup](docs/deployment.md#production-behind-https).
+Look for these three lines, then sign in at [http://127.0.0.1:8000](http://127.0.0.1:8000). Only this computer can reach the local installation. Remote phones require [production HTTPS setup](docs/deployment.md#production-behind-https).
+
+```text
+Database and migrations ready.
+GET /health/live returned 200
+GET /health/ready returned 200
+```
+
+### Try a shift with fictional data
 
 1. In **Setup**, add a job, two phases and an account with the worker role. Allow both phases on the job.
-2. Sign in as the worker. Select the job and first phase, clock in, change phase and clock out.
-3. In a separate browser profile, open **Crew** as the administrator to check current status. In **Reports**, include today's date by choosing tomorrow as the exclusive end. Confirm two rows. The summary CSV uses the same period.
+2. In a separate browser profile, sign in as the worker. Choose the job and first phase, then clock in. As administrator, refresh **Crew** to see the assignment.
+3. Change phase, then clock out. Spend at least a minute on each phase so the hours are visible when rounded to two decimals.
+4. In **Reports**, include today by choosing tomorrow as the exclusive end. Confirm two rows. The summary CSV uses the same period.
 
 To stop, run `python ops/clock.py stop`. Run `python ops/clock.py up` to restart with the same data. Keep the project ID and the database volume.
 

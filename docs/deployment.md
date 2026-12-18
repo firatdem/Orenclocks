@@ -2,6 +2,8 @@
 
 Run these commands on the chosen host from a trusted checkout. This path uses Python 3.10+ with its standard library, Docker Engine with Linux containers and the Docker Compose plugin with `--wait` support. Use `python3` or `py -3` in place of `python` if appropriate. The first build needs registry and Python package downloads. Running the clock requires only the app and PostgreSQL.
 
+For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
+
 ## Inspect before changing anything
 
 ```sh
@@ -25,12 +27,24 @@ For local Windows testing with Docker Engine inside WSL 2, run the commands in t
 
 ## Fresh local installation
 
+Use a new installation directory. Stop at the first error and use the troubleshooting section below. Preserve the generated configuration if the installation is interrupted.
+
 ```sh
 python ops/clock.py init --local
 python ops/clock.py config-check
 python ops/clock.py db-up
 python ops/clock.py migrate
+```
+
+Have the owner run the interactive step separately in the same directory.
+
+```sh
 python ops/clock.py create-admin
+```
+
+Once the terminal confirms the organization and first administrator were created, continue with startup.
+
+```sh
 python ops/clock.py up
 python ops/clock.py verify
 ```

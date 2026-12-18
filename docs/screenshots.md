@@ -1,0 +1,42 @@
+# Orenclocks in use
+
+These screenshots show a fictional crew working across four jobs. They were captured in Chrome against a local Docker installation. The phone views use a 390-pixel viewport. Select an image for the full-size capture.
+
+## Clock in and change phase
+
+Zoe selects Rough-in at Bridge House. Sam is already wiring Birch Library and can switch to Fixtures without starting a second shift.
+
+<p align="center">
+  <a href="screenshots/mobile-start.png"><img src="screenshots/mobile-start.png" width="31%" alt="Zoe selects Bridge House and Rough-in before clocking in"></a>
+  <a href="screenshots/mobile-clock.png"><img src="screenshots/mobile-clock.png" width="31%" alt="Sam is clocked in on Wiring after three hours of Rough-in"></a>
+  <a href="screenshots/mobile-switch.png"><img src="screenshots/mobile-switch.png" width="31%" alt="Sam selects Fixtures and can confirm the phase switch or cancel"></a>
+</p>
+
+## Find the crew
+
+Five people are on the clock. The manager can see each assignment, when it started and how long it has been open. The timestamp shows when the board was last refreshed.
+
+![Five crew members on the clock across four jobs and eight people off the clock](screenshots/crew.png)
+
+## Check yesterday's hours
+
+Sam worked at Bridge House from 8 a.m. to 4 p.m. The 11 a.m. change separates three hours of rough-in from five hours of finishing. Both entries appear below the totals.
+
+<p align="center">
+  <a href="screenshots/phase-report.png"><img src="screenshots/phase-report.png" width="70%" alt="Desktop report showing five hours of finishing, three hours of rough-in and the two underlying records"></a>
+  <a href="screenshots/mobile-report.png"><img src="screenshots/mobile-report.png" width="26%" alt="The same report on a phone with a worker count and hours for each phase"></a>
+</p>
+
+## Review personal entries
+
+On a larger screen, Sam can review the active assignment and recent entries side by side.
+
+![Sam's clock and personal history, including the two Bridge House entries](screenshots/time-clock.png)
+
+## Sign in
+
+Each installation has its own accounts. The clock shows device time before sign-in and organization time afterward.
+
+![Orenclocks sign-in form and yellow clock face with blank credentials](screenshots/sign-in.png)
+
+[Install with an agent](operator-prompt.md) · [Install manually](deployment.md#fresh-local-installation) · [Back to the overview](../README.md)
