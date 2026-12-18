@@ -19,9 +19,11 @@ Crew displays the last check time, team-wide on and off counts and the number of
 
 With a job selected, the heading counts only people clocked in there. Expand **Off the clock** to see everyone available across the team. **Clock in** and **Add phase** preselect the current job when eligible. Both still require confirmation.
 
+Use the worker number beside each name to distinguish people who share a name. In Reports, supervisors can add, edit or void worker time. Administrators can also adjust supervisors and administrators. If someone closes a shift while a form is open, refresh and check the recorded end before submitting another change.
+
 In Reports, use **Add missed entry** or **Edit**. The date and time pickers follow the displayed organization zone. For a one-day report the date starts on that day. A wider report uses today if it falls within the period and otherwise leaves the date blank. Choose a different end date for overnight work. During the repeated hour, select the first or second occurrence. An open shift needs an explicit end time for correction.
 
-On narrow screens, report rows stack job and phase above labeled values so the hours remain visible without horizontal scrolling. Export uses the last period that actually ran.
+On narrow screens, report rows stack job and phase above labeled values so the hours remain visible without horizontal scrolling. The displayed entries and totals share one snapshot. CSV uses the last period that ran and fetches its latest totals when downloaded.
 
 Show uncertainty honestly. When a reply goes missing, keep the request available and explain that a first arrival would execute now. The user may retry or discard the local copy. A replay always refreshes current status.
 

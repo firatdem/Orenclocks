@@ -133,23 +133,19 @@ def set_job_phase(actor):
     )
 
 
-def _review(actor, key, select):
-    start, end = request.args.get("start"), request.args.get("end")
-    bounds = management.period(start, end, actor["timezone"])
-    result = select(actor, bounds)
-    return {"start": start, "end": end, "timezone": actor["timezone"], key: result}
-
-
 @bp.get("/api/reports")
 @require("admin", "manager")
 def report(actor):
-    return _review(actor, "rows", management.report)
+    start, end = request.args.get("start"), request.args.get("end")
+    bounds = management.period(start, end, actor["timezone"])
+    rows = management.report(actor, bounds)
+    return {"start": start, "end": end, "timezone": actor["timezone"], "rows": rows}
 
 
 @bp.get("/api/management/entries")
 @require("admin", "manager")
 def entries(actor):
-    return _review(actor, "entries", management.entries)
+    return management.review(actor, request.args.get("start"), request.args.get("end"))
 
 
 _TIME_OPTIONS = ("timezone", "started_fold", "ended_fold")
@@ -157,6 +153,7 @@ _TIME_OPTIONS = ("timezone", "started_fold", "ended_fold")
 
 def _entry_fields(data):
     changes = data.copy()
+    changes.pop("expected_ended_at", None)
     reason = management.text(changes.pop("reason"), "reason", 500)
     if not changes.keys() - set(_TIME_OPTIONS):
         raise Problem(400, "empty_update", "Supply at least one correction.")
@@ -182,26 +179,30 @@ def record_entry(actor):
 @bp.post("/api/entries/<int:entry_id>/void")
 @require("admin", "manager")
 def void_entry(actor, entry_id):
-    data = body(("reason",))
+    data = body(("reason",), ("expected_ended_at",))
     reason = management.text(data["reason"], "reason", 500)
     payload = {"id": positive_id(entry_id), **data}
     return execute(
         actor,
         "entry.void",
         payload,
-        lambda conn: management.revise_entry(conn, actor, entry_id, reason),
+        lambda conn: management.revise_entry(conn, actor, entry_id, reason, management.expected_end(data)),
     )
 
 
 @bp.post("/api/entries/<int:entry_id>/correct")
 @require("admin", "manager")
 def correct_entry(actor, entry_id):
-    data = body(("reason",), ("started_at", "ended_at", "job_id", "phase_id", *_TIME_OPTIONS))
+    data = body(
+        ("reason",), ("started_at", "ended_at", "job_id", "phase_id", "expected_ended_at", *_TIME_OPTIONS)
+    )
     changes, reason = _entry_fields(data)
     payload = {"id": positive_id(entry_id), **data}
     return execute(
         actor,
         "entry.correct",
         payload,
-        lambda conn: management.revise_entry(conn, actor, entry_id, reason, changes),
+        lambda conn: management.revise_entry(
+            conn, actor, entry_id, reason, management.expected_end(data), changes
+        ),
     )

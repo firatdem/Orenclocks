@@ -14,9 +14,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".env"
 TABLES = (
-    "schema_migrations", "organizations", "users", "jobs", "phases", "job_phases",
-    "time_entries", "audit_events", "action_receipts",
+    "schema_migrations", "organizations", "users", "sessions", "login_attempts",
+    "jobs", "phases", "job_phases", "time_entries", "audit_events", "action_receipts",
 )
+GENERATION_MIGRATION = "004_recovery_generation.sql"
 
 
 def private_file(path):
@@ -136,8 +137,11 @@ def backup(stack):
     path = folder / f"orenclocks-{stamp}.dump"
     with private_file(path) as handle:
         try:
+            # A recovered database must never serve requests with the old
+            # generation, even if recovery stops before the rotation step.
             stack("exec", "-T", "db", "pg_dump", "-Fc", "-U", "orenclocks",
-                  "--exclude-table-data=public.sessions", "-d", "orenclocks", stdout=handle)
+                  "--exclude-table-data=public.sessions", "--exclude-table-data=public.recovery_state",
+                  "-d", "orenclocks", stdout=handle)
             if handle.tell() == 0:
                 raise SystemExit("Empty archive. Do not use it.")
         except BaseException:
@@ -155,10 +159,21 @@ def restore(stack, archive):
         stack("exec", "-T", "db", "pg_restore", "--no-owner", "--no-privileges", "--no-comments",
               "--exit-on-error", "--single-transaction", "-U", "orenclocks",
               "-d", "orenclocks", stdin=source)
-    # Also invalidate sessions from older or externally prepared archives.
+    # An older or externally prepared dump might still have sessions. An
+    # archive with migration 004 must have the table even if its row is absent.
     stack.sql("DELETE FROM public.sessions")
-    for table in TABLES:
+    has_generation = stack.sql(
+        f"SELECT EXISTS (SELECT FROM public.schema_migrations WHERE name='{GENERATION_MIGRATION}')"
+    ) == "t"
+    if has_generation:
+        stack.sql("""
+            INSERT INTO public.recovery_state (singleton, generation) VALUES (true, gen_random_uuid())
+            ON CONFLICT (singleton) DO UPDATE SET generation = excluded.generation
+        """)
+    tables = TABLES + ("recovery_state",) if has_generation else TABLES
+    for table in tables:
         print(f"{table} rows = {stack.sql(f'SELECT count(*) FROM public.{table}')}")
+    return has_generation
 
 
 def main():
@@ -196,8 +211,11 @@ def main():
                 stack("up", "-d", "--no-build", "--wait", "--wait-timeout", "90", "verify")
                 print("Gunicorn runtime image passed both HTTP health checks.")
             else:
-                restore(stack, args.archive)
+                has_generation = restore(stack, args.archive)
                 stack("build", "verify")
+                if not has_generation:
+                    print("Testing an older archive. Applying migrations only in the disposable project.")
+                    stack.app("migrate", service="verify")
                 stack.app("check", service="verify")
         return
 
@@ -207,6 +225,7 @@ def main():
     elif action == "migrate":
         stack("build", "app")
         stack.app("migrate")
+        stack.app("check")
     elif action in {"create-admin", "reset-password"}:
         if not sys.stdin.isatty():
             raise SystemExit("Use an owner-operated interactive terminal.")
@@ -220,7 +239,11 @@ def main():
     elif action == "backup":
         backup(stack)
     elif action == "restore-new":
-        restore(stack, args.archive)
+        if restore(stack, args.archive):
+            stack("build", "app")
+            stack.app("check")
+        else:
+            print("Older archive restored. Keep ingress closed and run the migrate command before startup.")
     elif action == "stop":
         stack("stop")
     elif action == "logs":

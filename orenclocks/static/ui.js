@@ -1,5 +1,6 @@
 /* Build elements with textContent rather than trusting names as markup. */
 export const byId = id => document.getElementById(id);
+export const workerLabel = worker => worker.worker_name + " · #" + worker.worker_id;
 
 export function element(tag, text, css) {
   const el = document.createElement(tag);
@@ -44,7 +45,7 @@ export function entryRow(entry, zone, edit, canRevise = true) {
   const sameDay = end &&
     start.toLocaleDateString("en-US", {timeZone: zone}) === end.toLocaleDateString("en-US", {timeZone: zone});
   const info = element("div");
-  if (edit) info.append(element("p", entry.worker_name, "subtle"));
+  if (edit) info.append(element("p", workerLabel(entry), "subtle"));
   info.append(element("strong", entry.job_name + " · " + entry.phase_name),
     element("p", format(start) + " – " + (end ? format(end, !sameDay) : "Open"), "subtle"));
   if (entry.replaces_id) info.append(element("small", "Correction", "subtle"));

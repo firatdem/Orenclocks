@@ -17,10 +17,10 @@ One installation serves one organization. Flask and PostgreSQL run without a hos
 
 - **Workers** use **Time clock** for their own shifts, phase changes and history.
 - **Supervisors** see live shift counts in **Crew**. Select a job or use **Find job** to search by name. Use **Refresh** for the latest counts. Expand **Off the clock** to clock someone in, or use **Add phase** to attach or create a phase on an existing job.
-- **Supervisors and administrators** can add missed shifts and correct time under **Reports**. Pick local dates and times in the organization's time zone and give a reason. The original entry stays in the audit history.
+- **Reports** lets supervisors add, correct or void time for workers only. An administrator handles adjustments for supervisors and administrators. Check the worker number, pick dates and times in the organization's zone and give a reason. The original entry stays in the audit history.
 - **Admins** create jobs in **Setup**, manage assignments and accounts, and can clock other team members in or out. Close or correct any open shift before disabling an account.
 
-Existing Manager accounts appear as Supervisor after the [upgrade](docs/deployment.md#upgrade-and-rollback).
+**Upgrading to v0.2?** Read the [migration and recovery notes](docs/deployment.md#upgrade-and-rollback) before restarting. This version changes the write API and adds migration 004. Refresh open tabs after the upgrade.
 
 ## What happens during a shift
 

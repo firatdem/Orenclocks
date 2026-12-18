@@ -68,6 +68,7 @@ def test_tls_terminating_proxy_ignores_untrusted_forwarded_headers(app, seed, mo
     assert punch().status_code == 403
     assert punch(**{"X-CSRF-Token": "wrong"}).status_code == 403
     headers["X-CSRF-Token"] = result.json["csrf_token"]
+    headers["X-Orenclocks-Generation"] = result.json["generation"]
     assert punch(Origin="https://untrusted.example").status_code == 403
     assert punch(Origin=base).status_code == 403
     assert punch().status_code == 201

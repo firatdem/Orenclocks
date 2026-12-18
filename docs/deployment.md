@@ -90,9 +90,13 @@ python ops/clock.py backup
 python ops/clock.py restore-test backups/REPLACE_WITH_ARCHIVE.dump
 ```
 
-Use the file path reported by a **successful** backup. The PostgreSQL custom-format archive includes private employee data, password hashes, receipts and audit history. It excludes active sessions, host configuration and database role credentials. Treat it as a secret. Schedule backups on the host, for example nightly and before each upgrade. Encrypt and copy successful dumps off-host, monitor failures and periodically test restoration. Select a retention period and frequency based on how much data the owner can afford to lose.
+Use the file path reported by a **successful** backup. The PostgreSQL custom-format archive includes private employee data, password hashes, receipts and audit history. It excludes active sessions, the recovery generation, host configuration and database role credentials. Treat it as a secret. Schedule backups on the host, for example nightly and before each upgrade. Encrypt and copy successful dumps off-host, monitor failures and periodically test restoration. Select a retention period and frequency based on how much data the owner can afford to lose.
 
 Only restore trusted dumps. A database archive can execute SQL. The isolated test restores under the app role in a separate project with fresh credentials, checks tables and runs the app's schema check. Compare reported counts with expectations. This checks schema compatibility and readability. It does not exercise replay of the original signed requests.
+
+For archives made before migration 004, the v0.2 `restore-test` command rehearses pending migrations inside its disposable project. A real `restore-new` of an older archive requires the explicit migration step before startup. For an archive with migration 004 the recovery command generates a new identifier, clears sessions and validates the restored schema. Never copy an old generation into a recovered system. If you use an external snapshot restore, keep ingress closed, invalidate sessions and rotate the singleton generation before allowing writes.
+
+When an old pending action still has its receipt, an authorized retry can replay that result. If the receipt was lost in recovery, a stale request returns 409 `generation_changed` even if the database reused the same entry ID. Check the worker's actual entries and the recovery point. Discard the old retry only after reconciliation. Never replace its generation with the new one.
 
 **Recovery to a fresh host** requires owner approval. Keep the original host and volume intact. Use the same application revision as the archive, choose the appropriate mode and start a fresh, empty installation without running migrations first.
 
@@ -112,6 +116,13 @@ The recovery command refuses a destination with public tables and never drops ob
 If the original signing key is unavailable, stop and review pending actions with the owner. The stored request fingerprints use this key. A new key makes an otherwise identical request fail with HTTP 409 for a mismatched key. The old receipt remains and its key cannot be reused. Do not resubmit pending actions under new keys without reconciling them first.
 
 ## Upgrade and rollback
+
+**Migration 004 and v0.2 clients**
+
+- Review outstanding retries with the crew before the upgrade. Close open forms. Update all clients and reload old tabs after the upgrade. An older tab may still omit the new recovery header and correction precondition. The server refuses an unknown action without the generation it was created under.
+- Custom clients need the [updated API contract](specification.md#retries-and-failure-behavior). Preserve `X-Orenclocks-Generation` alongside the original idempotency key. Send the exact expected end, including null, when correcting or voiding. Supervisors now adjust only worker accounts.
+- The old app expects schema 003. For a rollback to that revision, keep the upgraded volume intact. Recover the pre-upgrade archive in an empty installation with the previous version and reconcile later activity before switching back. Reconcile pending browser requests separately because previous versions lack recovery generation checks.
+- Verify that the organization uses a portable zone such as `America/New_York` or `UTC`. If a browser cannot display an older setting, the personal clock labels its UTC fallback. An administrator can still change the zone in Setup. Reports and Crew require a supported zone.
 
 **Before migration 003**, review existing Manager accounts. They will appear as Supervisor and gain permission to add phases to existing jobs and clock workers in and out. Job creation stays with administrators.
 

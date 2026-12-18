@@ -60,12 +60,77 @@ def migrate():
                 )
 
 
+# A migration checksum describes what ran, not what is still present. Compare
+# against the live catalog without scanning the installation's business data.
+_COLUMNS = {
+    "organizations": "id singleton name timezone",
+    "users": "id org_id username display_name password_hash role active",
+    "sessions": "token_hash org_id user_id expires_at",
+    "login_attempts": "bucket failures expires_at",
+    "jobs": "id org_id name active",
+    "phases": "id org_id name active",
+    "job_phases": "org_id job_id phase_id active",
+    "time_entries": (
+        "id org_id worker_id job_id phase_id started_at ended_at voided_at replaces_id requires_active_worker"
+    ),
+    "audit_events": "id org_id actor_id action entity_type entity_id before_data after_data reason occurred_at",
+    "action_receipts": "org_id actor_id action_key operation fingerprint status response created_at expires_at",
+    "recovery_state": "singleton generation",
+}
+
+
+def _tables_ready(conn):
+    rows = conn.execute(
+        """
+        SELECT c.relname, array_agg(a.attname::text) AS columns
+          FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+           AND c.relname = ANY(%s) AND a.attnum > 0 AND NOT a.attisdropped
+         GROUP BY c.relname
+        """,
+        (list(_COLUMNS),),
+    )
+    found = {row["relname"]: row["columns"] for row in rows}
+    return all(set(columns.split()).issubset(found.get(table, ())) for table, columns in _COLUMNS.items())
+
+
+def _invariants_ready(conn):
+    return conn.execute("""
+        SELECT
+          (SELECT count(*) = 1 FROM public.recovery_state WHERE singleton AND generation IS NOT NULL)
+          AND EXISTS (
+            SELECT FROM pg_index i
+             WHERE i.indrelid = 'public.time_entries'::regclass
+               AND i.indexrelid = to_regclass('public.one_open_shift')
+               AND i.indisvalid AND i.indisready AND i.indisunique AND i.indpred IS NOT NULL
+               AND i.indnkeyatts = 2
+               AND pg_get_indexdef(i.indexrelid, 1, false) = 'org_id'
+               AND pg_get_indexdef(i.indexrelid, 2, false) = 'worker_id'
+          )
+          AND (
+            SELECT count(*) = 6 FROM pg_constraint c
+             WHERE c.convalidated AND (c.conrelid, c.conname, c.contype) IN (
+                ('public.organizations'::regclass, 'organizations_singleton_key', 'u'),
+                ('public.time_entries'::regclass, 'time_entries_no_overlap', 'x'),
+                ('public.time_entries'::regclass, 'open_shift_active_worker', 'f'),
+                ('public.audit_events'::regclass, 'audit_requires_actor', 'c'),
+                ('public.action_receipts'::regclass, 'action_receipts_pkey', 'p'),
+                ('public.recovery_state'::regclass, 'recovery_state_pkey', 'p')
+             )
+          )
+          AND (
+            SELECT count(*) = 2 FROM pg_trigger
+             WHERE tgenabled IN ('O','A') AND NOT tgisinternal AND (tgrelid, tgname) IN (
+                ('public.audit_events'::regclass, 'audit_is_append_only'),
+                ('public.action_receipts'::regclass, 'receipt_must_finish')
+             )
+          ) AS ok
+    """).fetchone()["ok"]
+
+
 def ready():
     with connect() as conn:
-        return (
-            _applied(conn) == _versions()
-            and conn.execute("SELECT to_regclass('time_entries') IS NOT NULL AS ok").fetchone()["ok"]
-        )
+        return _applied(conn) == _versions() and _tables_ready(conn) and _invariants_ready(conn)
 
 
 def audit(conn, actor, action, entity_type, entity_id, before=None, after=None, reason=None):

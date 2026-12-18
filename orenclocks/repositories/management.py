@@ -154,6 +154,18 @@ def upsert_job_phase(conn, org, job_id, phase_id, active):
     ).fetchone()
 
 
+def begin_review(conn, actor):
+    # All reads below, including the organization zone, see the same committed
+    # state even if another session closes or corrects an entry between them.
+    conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    return conn.execute(
+        """SELECT statement_timestamp() AS as_of, o.timezone
+           FROM organizations o JOIN users u ON u.org_id = o.id
+           WHERE o.id = %s AND u.id = %s AND u.active AND u.role = %s""",
+        (actor["org_id"], actor["id"], actor["role"]),
+    ).fetchone()
+
+
 def report(conn, org, bounds):
     return conn.execute(
         """SELECT e.job_id, e.phase_id, j.name AS job_name, p.name AS phase_name,

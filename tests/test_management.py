@@ -104,7 +104,7 @@ def test_demotion_blocks_manager_receipt_before_replay(app, seed, db):
     login(manager, "manager")
     entry_id = _entry(db, seed, "2024-01-12 13:00Z", "2024-01-12 16:00Z")
     path = f"/api/entries/{entry_id}/void"
-    key, body = str(uuid4()), {"reason": "Work order cancelled"}
+    key, body = str(uuid4()), {"reason": "Work order cancelled", "expected_ended_at": "2024-01-12T16:00Z"}
     assert send(manager, path, body, key=key).status_code == 200
     assert send(manager, path, body, key=key).headers["Idempotency-Replayed"] == "true"
 
@@ -161,7 +161,7 @@ def test_correct_and_void_preserve_history_and_reject_overlaps_atomically(app, s
     original = _entry(db, seed, "2024-01-12 13:00Z", "2024-01-12 16:00Z")
     _entry(db, seed, "2024-01-12 16:00Z", "2024-01-12 18:00Z")
     correction = f"/api/entries/{original}/correct"
-    reason = {"reason": "Checked the work order"}
+    reason = {"reason": "Checked the work order", "expected_ended_at": "2024-01-12T16:00Z"}
     assert send(manager, correction, {"ended_at": "2024-01-12T17:00Z"}).status_code == 400
     assert send(manager, correction, {**reason, "ended_at": "2024-01-12T17:00"}).status_code == 400
     invalid = send(manager, correction, {**reason, "phase_id": 99999999})
@@ -183,7 +183,8 @@ def test_correct_and_void_preserve_history_and_reject_overlaps_atomically(app, s
     event = db.execute("SELECT * FROM audit_events WHERE action='entry.correct'").fetchone()
     assert event["reason"] == reason["reason"] and event["actor_id"] == seed["manager_id"]
     assert event["before_data"]["id"] == original and event["after_data"]["id"] == result.json["id"]
-    void = send(manager, f"/api/entries/{result.json['id']}/void", {"reason": "Duplicate"})
+    body = {"reason": "Duplicate", "expected_ended_at": result.json["ended_at"]}
+    void = send(manager, f"/api/entries/{result.json['id']}/void", body)
     assert void.status_code == 200 and void.json["voided_at"]
     rows = manager.get("/api/reports?start=2024-01-12&end=2024-01-13").json["rows"]
     assert len(rows) == 1 and rows[0]["total_hours"] == 2
@@ -198,7 +199,7 @@ def test_manager_can_close_missed_punch_via_replacement(app, seed, db):
     (entry,) = manager.get(review).json["entries"]
     assert entry["id"] == original and entry["ended_at"] is None
     correction = f"/api/entries/{original}/correct"
-    change = {"reason": "Missed clock-out", "ended_at": "2024-01-12T16:00-05:00"}
+    change = {"reason": "Missed clock-out", "ended_at": "2024-01-12T16:00-05:00", "expected_ended_at": None}
     assert send(manager, correction, change).status_code == 201
     (revised,) = manager.get(review).json["entries"]
     assert revised["replaces_id"] == original and revised["ended_at"] == "2024-01-12T21:00:00+00:00"

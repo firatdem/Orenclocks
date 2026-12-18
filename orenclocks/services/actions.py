@@ -9,6 +9,7 @@ from psycopg.errors import ExclusionViolation, UniqueViolation
 from orenclocks.db import connect
 from orenclocks.errors import Problem
 from orenclocks.repositories import receipts
+from orenclocks.services import management
 from orenclocks.services.auth import identify, keyed_digest
 from orenclocks.services.board import authorize_punch
 
@@ -41,7 +42,7 @@ def _apply(conn, change):
         return Problem(409, *errors[exc.diag.constraint_name]).body, 409
 
 
-def perform(actor, token_hash, key, operation, payload, change, *, crew_member_id=None):
+def perform(actor, token_hash, key, operation, payload, change, *, generation, crew_member_id=None):
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
     fingerprint = keyed_digest("action", canonical)
     identity = (actor["org_id"], actor["id"], key)
@@ -55,9 +56,21 @@ def perform(actor, token_hash, key, operation, payload, change, *, crew_member_i
             change = partial(change, member=member)
         saved = receipts.claim(conn, identity, operation, fingerprint)
         if saved is None:
+            # A known receipt is safe to replay across recovery. An unknown key
+            # could refer to a discarded shift whose numeric ID has been reused.
+            # Abort the claim itself, leaving no receipt for an untrusted target.
+            if generation != current["generation"]:
+                raise Problem(
+                    409,
+                    "generation_changed",
+                    "This request predates the current installation or is missing its recovery "
+                    "identifier. Check the records with an administrator before continuing.",
+                )
             result, status = _apply(conn, change)
             receipts.finish(conn, identity, result, status)
         else:
+            if operation in ("entry.record", "entry.correct", "entry.void"):
+                management.authorize_review(conn, current, operation, payload)
             result, status = _replay(saved, operation, fingerprint)
     # Never send a success or a definitive rejection until COMMIT succeeds.
     return result, status, saved is not None

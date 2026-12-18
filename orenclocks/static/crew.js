@@ -1,4 +1,4 @@
-import { byId as $, button, element, jobPicker, options } from "./ui.js";
+import { byId as $, button, element, jobPicker, options, workerLabel } from "./ui.js";
 
 export function crewBoard({ get, write, run, onSubmit }) {
   const staffed = new Map();
@@ -71,7 +71,7 @@ export function crewBoard({ get, write, run, onSubmit }) {
       const form = $("crew-punch-form");
       const dialog = $("crew-punch");
       form.reset();
-      $("crew-person").textContent = worker.worker_name + " · #" + worker.worker_id;
+      $("crew-person").textContent = workerLabel(worker);
       $("crew-punch-title").textContent = action;
       $("crew-confirm").textContent = action + " now";
       $("crew-choices").hidden = closing;
@@ -190,7 +190,7 @@ export function crewBoard({ get, write, run, onSubmit }) {
       const control = worker.can_clock ? punchButton(worker, format) : null;
       const row = element("li", undefined, "row");
       if (!worker.started_at) {
-        row.append(element("span", worker.worker_name));
+        row.append(element("span", workerLabel(worker)));
         if (control) row.append(control);
         $("off-clock").append(row);
         continue;
@@ -202,7 +202,7 @@ export function crewBoard({ get, write, run, onSubmit }) {
       const minutes = Math.max(0, Math.floor((asOf - start) / 60000));
       const duration = minutes ? Math.floor(minutes / 60) + "h " + (minutes % 60) + "m" : "<1m";
       const details = element("div");
-      details.append(element("strong", worker.worker_name),
+      details.append(element("strong", workerLabel(worker)),
         element("p", worker.job_name + " · " + worker.phase_name),
         element("p", "Since " + format.format(start), "subtle"));
       const meta = element("div", duration, "meta");

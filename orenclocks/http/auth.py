@@ -24,7 +24,9 @@ def require(*roles):
                 actor = identify(conn, g.token_hash)
             if roles and actor["role"] not in roles:
                 raise Problem(403, "forbidden", "Your account does not have permission.")
-            if request.method not in ("GET", "HEAD"):
+            # A tab can still hold the prior identity after another tab signs
+            # in. Bind its reads to the same session when it supplies a token.
+            if request.method not in ("GET", "HEAD") or "X-CSRF-Token" in request.headers:
                 supplied = request.headers.get("X-CSRF-Token", "").encode()
                 if not hmac.compare_digest(supplied, keyed_digest("csrf", token).encode()):
                     raise Problem(403, "csrf", "Refresh this page and try again.")
@@ -35,10 +37,15 @@ def require(*roles):
     return decorate
 
 
+def _session_data(actor, token):
+    generation = actor.pop("generation")
+    return {"user": actor, "generation": generation, "csrf_token": keyed_digest("csrf", token)}
+
+
 @bp.post("/api/login")
 def login():
     actor, token = sign_in(body(("username", "password")), request.cookies.get(COOKIE, ""))
-    response = jsonify(user=actor, csrf_token=keyed_digest("csrf", token))
+    response = jsonify(_session_data(actor, token))
     response.set_cookie(
         COOKIE,
         token,
@@ -54,7 +61,7 @@ def login():
 @bp.get("/api/session")
 @require()
 def session(actor):
-    return {"user": actor, "csrf_token": keyed_digest("csrf", request.cookies[COOKIE])}
+    return _session_data(actor, request.cookies[COOKIE])
 
 
 @bp.post("/api/logout")

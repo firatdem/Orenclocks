@@ -99,9 +99,14 @@ def login(client, username="worker"):
     response = client.post("/api/login", json={"username": username, "password": PASSWORD})
     assert response.status_code == 200, response.json
     client.csrf = response.json["csrf_token"]
+    client.generation = response.json["generation"]
     return client.csrf
 
 
 def send(client, path, payload, key=None, method="POST"):
-    headers = {"Idempotency-Key": str(key or uuid4()), "X-CSRF-Token": client.csrf}
+    headers = {
+        "Idempotency-Key": str(key or uuid4()),
+        "X-CSRF-Token": client.csrf,
+        "X-Orenclocks-Generation": client.generation,
+    }
     return client.open(path, method=method, json=payload, headers=headers)

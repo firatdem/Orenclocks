@@ -17,7 +17,14 @@ def text(value, field="name", limit=100):
 
 
 def check_timezone(value):
-    if not isinstance(value, str) or value not in available_timezones():
+    # System tzdata can include host-local files and placeholders that have no
+    # portable meaning on another server or in a browser.
+    if (
+        not isinstance(value, str)
+        or value in {"localtime", "posixrules", "Factory"}
+        or value.startswith(("posix/", "right/"))
+        or value not in available_timezones()
+    ):
         raise Problem(400, "invalid_timezone", "Use an IANA time zone such as America/New_York.")
 
 
@@ -171,33 +178,57 @@ def _entry_json(row):
     return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in row.items()}
 
 
-def _can_revise(actor, entry, worker_role):
-    # Correcting or voiding an open entry also ends a live shift.
-    return (
-        entry["ended_at"] is not None
-        or actor["role"] == "admin"
-        or entry["worker_id"] == actor["id"]
-        or worker_role == "worker"
-    )
+def _can_revise(actor, worker_role):
+    return actor["role"] == "admin" or (actor["role"] == "manager" and worker_role == "worker")
 
 
-def entries(actor, bounds):
+def review(actor, start, end):
     with connect() as conn:
-        rows = repo.entries(conn, actor["org_id"], bounds)
-    zone = ZoneInfo(actor["timezone"])
-    for row in rows:
-        row["can_revise"] = _can_revise(actor, row, row.pop("worker_role"))
+        snapshot = repo.begin_review(conn, actor)
+        if not snapshot:
+            raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
+        bounds = period(start, end, snapshot["timezone"])
+        totals = repo.report(conn, actor["org_id"], bounds)
+        entries = repo.entries(conn, actor["org_id"], bounds)
+    zone = ZoneInfo(snapshot["timezone"])
+    for row in entries:
+        row["can_revise"] = _can_revise(actor, row.pop("worker_role"))
         row["local_times"] = {key: local_times.picker(row[key], zone) for key in local_times.ENDPOINTS}
-    return [_entry_json(row) for row in rows]
+    return {
+        "start": start,
+        "end": end,
+        "timezone": snapshot["timezone"],
+        "as_of": snapshot["as_of"].isoformat(),
+        "rows": totals,
+        "entries": [_entry_json(row) for row in entries],
+    }
 
 
-def _resolve_times(conn, org, fields):
-    # Only evaluate an unconfirmed action. A replay keeps its original result
-    # even if an administrator has changed the organization zone since then.
-    zone = None
-    if "timezone" in fields:
-        zone = _found(repo.organization(conn, org, lock=True))["timezone"]
-    return local_times.resolve(fields, zone)
+def _review_target(conn, actor, *, worker_id=None, entry_id=None):
+    if worker_id is not None:
+        target = _found(repo.lock_user(conn, actor["org_id"], worker_id))
+        role = target["role"]
+    else:
+        target = _found(repo.lock_entry(conn, actor["org_id"], entry_id))
+        role = target.pop("worker_role")
+    if not _can_revise(actor, role):
+        raise Problem(403, "forbidden", "Only an administrator can adjust this person's time.")
+    return target
+
+
+def authorize_review(conn, actor, operation, payload):
+    """Recheck authority before replay, even if the entry has since been voided."""
+    if operation == "entry.record":
+        _review_target(conn, actor, worker_id=payload["worker_id"])
+    else:
+        _review_target(conn, actor, entry_id=payload["id"])
+
+
+def _entry_zone(conn, org, fields):
+    # Acquire the organization lock before the worker, as in account changes.
+    if fields and "timezone" in fields:
+        return _found(repo.organization(conn, org, lock=True))["timezone"]
+    return None
 
 
 def _validate_interval(fields, now):
@@ -210,8 +241,9 @@ def _validate_interval(fields, now):
 def record_entry(conn, actor, fields, reason):
     """Record a missed complete shift. The manager remains the actor in the audit trail."""
     org = actor["org_id"]
-    fields = _resolve_times(conn, org, fields)
-    worker = _found(repo.lock_user(conn, org, fields["worker_id"]))
+    zone = _entry_zone(conn, org, fields)
+    worker = _review_target(conn, actor, worker_id=fields["worker_id"])
+    fields = local_times.resolve(fields, zone)
     if not worker["active"]:
         raise Problem(409, "inactive_worker", "Choose an active crew member.")
     _validate_interval(fields, clock.instant(conn))
@@ -230,18 +262,36 @@ def _validate_replacement(conn, actor, original, updated, now):
         clock.authorize_pair(conn, actor, updated)
 
 
-def revise_entry(conn, actor, entry_id, reason, changes=None):
+def expected_end(data):
+    # Only new actions require the precondition. Existing receipts created
+    # before it was introduced can still replay the original request.
+    if "expected_ended_at" not in data:
+        raise Problem(400, "missing_expected_end", "Refresh Reports before editing this entry.")
+    value = data["expected_ended_at"]
+    if value is None:
+        return None
+    try:
+        expected = datetime.fromisoformat(value)
+        if expected.tzinfo is None:
+            raise ValueError
+        return expected.astimezone(UTC)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise Problem(400, "invalid_expected_end", "Use the original end returned by Reports.") from exc
+
+
+def revise_entry(conn, actor, entry_id, reason, expected_ended_at, changes=None):
     """Void or atomically void-and-replace. The action savepoint covers both writes."""
     org = actor["org_id"]
-    if changes is not None:
-        changes = _resolve_times(conn, org, changes)
-    original = _found(repo.lock_entry(conn, org, entry_id))
-    if not _can_revise(actor, original, original.pop("worker_role")):
-        raise Problem(403, "forbidden", "Only an administrator can end this person's shift.")
+    zone = _entry_zone(conn, org, changes)
+    original = _review_target(conn, actor, entry_id=entry_id)
     if original["voided_at"] is not None:
         raise Problem(409, "already_voided", "This entry has already been voided or replaced.")
+    # A clock-out or phase switch sets the end without changing the entry ID.
+    if original["ended_at"] != expected_ended_at:
+        raise Problem(409, "stale_entry", "This shift changed. Review its latest end time before editing.")
     now = clock.instant(conn)
     if changes is not None:
+        changes = local_times.resolve(changes, zone)
         updated = {**original, **changes}
         _validate_replacement(conn, actor, original, updated, now)
     repo.void_entry(conn, org, entry_id, now)

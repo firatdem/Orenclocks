@@ -6,7 +6,13 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 
 | Check | Evidence |
 | --- | --- |
-| Automated suite | 65 passed in Docker. 60 application cases and five operator safety cases. The separate Gunicorn image passed both health checks |
+| Automated suite | 95 passed in Docker, including seven operator tests. Two operator subtests also passed. The separate Gunicorn image passed both health checks |
+| Stale edits | The worker clocked out or switched phase after the supervisor opened Reports. Edit and Void returned a replayable 409 and all eight original hours remained. The Chrome drill also checked successful fresh edits and voids |
+| Report snapshot | A worker clocked out between reading totals and details in the same request. Both reads reflected the open shift until the next request. Chrome loaded one report response for both sections |
+| Supervisor scope | Self, peer and administrator adjustments were denied. An administrator could still make those changes. Promoting a worker prevented a supervisor replaying earlier adjustments. Chrome distinguished two identically named workers by number |
+| Browser recovery | Delayed a session response, signed out and signed into another account in a second tab. The original tab stayed signed out. Replaced a successful clock-in reply with an unrecognized 409. Retry after reload kept the key and generation and replayed the original 201 |
+| Migration 004 and recovery | Upgraded an isolated installation from 003, replayed a legacy receipt and rejected an unknown legacy action. Restored a new backup into a second database. After an ID was reused for a later shift, the pre-restore clock-out returned 409 twice. The shift stayed open until a fresh clock-out |
+| Readiness | Renamed the login-attempt table and individually simulated other missing schema dependencies in the disposable test database. Readiness returned 503, liveness stayed 200 and readiness recovered after repair |
 | Manual entry times | In Chrome set to Tokyo, moving an 8–11 a.m. New York entry from January to July previously displayed 9 a.m.–noon. The same date change now displays 8–11 a.m. Preserved fractional seconds on a phase edit, rejected a stale zone, checked a UTC midnight entry, a one-day report and an overnight entry |
 | Daylight saving and retries | Refused a skipped minute and counted one hour between the two occurrences of 1:30 a.m. Reopened the editor with both choices intact. Dropped a validation reply and a successful 201 separately, then reloaded and retried each original key. A delayed validation error after sign-out kept the form closed |
 | Crew job filter | Tested 52 fictional jobs at widths of 320, 390, 768 and 1280 pixels. Searched by partial name, selected an empty job, added a phase, closed an archived job's open shift, clocked in and out under a filter, refreshed and signed out |
@@ -26,7 +32,9 @@ The container checks used Docker Engine 29.10.2 and Compose 5.8.1 on Debian 13 u
 | Operator utilities | Ran local initialization, config check, database startup, migration, interactive first administrator setup, startup, verification, backup, restore-test and restore-new. Existing configuration and nonempty restore targets were protected |
 | Container configuration | Checked the non-root runtime, private database, loopback application port, isolated test network, disposable database and both HTTP health checks. A temporary-directory restart failure was reproduced and recovered by restoring the bind-mounted file. The full restart drill then passed in persistent storage |
 
-Automated regression tests live in [tests](../tests) and [ops/test_operator.py](../ops/test_operator.py). The browser, proxy and restart checks above were separate local exercises.
+Automated regression tests live in [tests](../tests) and [ops/test_operator.py](../ops/test_operator.py). The live browser, proxy and restart checks above were separate local exercises. Earlier migration and proxy drills describe the revisions tested at the time.
+
+The optional [browser regressions](../tests/browser.cjs) use the actual templates and JavaScript, with fictional HTTP responses intercepted locally. From a development checkout with Node, Playwright and Chromium available, run `node --test tests/browser.cjs`. Set `CHROME_PATH` to use a local Chrome executable. Four cases cover cross-tab session changes, retry retention, supervisor selection and unavailable zones. These developer tools are optional for operators.
 
 ## Repeat the browser checks
 

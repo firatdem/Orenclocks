@@ -95,3 +95,27 @@ A row of buttons for every job pushes the roster off a phone screen. Show headco
 Off-clock people have no current assignment. Keep them in a separate team-wide list and collapse it when filtering. Refresh keeps the selection and sign-out clears it. This design loads the full roster. Revisit server-side search and paging if roster size or refresh time becomes a problem.
 
 [Crew interface](../orenclocks/static/crew.js) · [Roster tests](../tests/test_board.py) · [Browser checks](verification.md)
+
+## 13. Stale review forms and supervisor scope
+
+A worker can close a shift while an editor still sees it as open. Locking by ID alone allowed the stale form to remove those hours. Require the original end value on a new correction or void, including null for an open entry. A closed or switched entry retains its ID and changes its end. Other corrections replace the row and void the original. These two checks detect both changes without introducing a version counter. Revisit if more fields become editable in place.
+
+Supervisors may review all entries but can only adjust worker records. Checking the current target role before replay can prevent a previously successful result from being returned after a promotion. That is preferable to disclosing a privileged entry. Revisit if organizations need separate approval roles or assigned crews.
+
+[Review service](../orenclocks/services/management.py) · [Race and permission tests](../tests/test_review.py)
+
+## 14. Recovery and pending writes
+
+Restoring an earlier database can discard a committed action and allow a later entry to reuse its ID. A restored receipt can still settle the original request. For unseen actions require the database generation recorded when the action began. Reject stale or missing generations before mutation. This also protects operations that do not carry entry IDs. A stable ID on each time entry alone would leave those operations unprotected.
+
+Generation survives ordinary restarts. The supported restore procedure generates a new value and invalidates sessions. This requires custom clients to persist one additional header and operators to reconcile requests without surviving receipts. Revisit if adding replication, point-in-time recovery or offline queues.
+
+[Migration](../migrations/004_recovery_generation.sql) · [Action transaction](../orenclocks/services/actions.py) · [Restore](../ops/clock.py) · [Recovery tests](../tests/test_recovery.py)
+
+## 15. Consistent report and session reads
+
+Parallel requests could show totals that disagreed with the visible records. One read-only repeatable-read transaction now supplies the displayed rows, details and organization zone. CSV intentionally runs a fresh query at download. A long report holds a snapshot and returns all details. Revisit if reports require pagination or immutable exports.
+
+Changing accounts in another tab invalidates the current browser session's outstanding requests. A previously loaded tab also supplies its session token check on API reads. Unrecognized errors retain pending requests even when an intermediary returns a plausible conflict. Maintaining a list of known errors costs additional client work whenever the API changes. Revisit if the protocol gains an explicit response type for all validation failures.
+
+[Report query](../orenclocks/repositories/management.py) · [Review test](../tests/test_review.py) · [Browser client](../orenclocks/static/app.js) · [Browser tests](../tests/browser.cjs)

@@ -123,8 +123,9 @@ def test_reports_cannot_bypass_live_clock_permissions(app, seed):
     assert manager.get(listing).json["entries"][0]["can_revise"] is False
     assert admin.get(listing).json["entries"][0]["can_revise"] is True
     path = f"/api/entries/{entry['id']}"
-    assert send(manager, path + "/void", {"reason": "Wrong entry"}).status_code == 403
-    data = {"reason": "Missed punch", "ended_at": manager.get("/api/status").json["server_time"]}
+    request = {"reason": "Wrong entry", "expected_ended_at": None}
+    assert send(manager, path + "/void", request).status_code == 403
+    data = {**request, "ended_at": manager.get("/api/status").json["server_time"]}
     assert send(manager, path + "/correct", data).status_code == 403
     assert admin.get("/api/status").json["entry"] == entry
 

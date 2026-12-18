@@ -67,6 +67,32 @@ class OperatorTests(unittest.TestCase):
             clock.restore(stack, self.root / "example.dump")
         stack.assert_not_called()
 
+    def test_backup_excludes_live_sessions_and_recovery_generation(self):
+        def dump(*args, stdout):
+            self.assertIn("--exclude-table-data=public.sessions", args)
+            self.assertIn("--exclude-table-data=public.recovery_state", args)
+            stdout.write(b"fictional archive")
+
+        with redirect_stdout(io.StringIO()):
+            clock.backup(dump)
+
+    def test_restore_rotates_generation_only_for_migrated_archives(self):
+        archive = self.root / "sample.dump"
+        archive.write_bytes(b"fictional archive")
+        for migrated in (False, True):
+            stack = Mock()
+            stack.sql.side_effect = lambda query, include=migrated: (
+                "t" if include and clock.GENERATION_MIGRATION in query else "0"
+            )
+            output = io.StringIO()
+            with self.subTest(migrated=migrated), redirect_stdout(output):
+                self.assertEqual(clock.restore(stack, archive), migrated)
+                calls = [call.args[0] for call in stack.sql.call_args_list]
+                self.assertIn("DELETE FROM public.sessions", calls)
+                self.assertEqual(sum("gen_random_uuid()" in query for query in calls), int(migrated))
+                self.assertIn("login_attempts rows", output.getvalue())
+                self.assertEqual("recovery_state rows" in output.getvalue(), migrated)
+
     def test_sandbox_cleanup_cannot_select_the_installation(self):
         inherited = {"COMPOSE_PROJECT_NAME": "live", "ORENCLOCKS_PROJECT": "live"}
         with (

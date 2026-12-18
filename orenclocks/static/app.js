@@ -2,11 +2,15 @@ import { byId as $, element, button, jobPicker, entryRow } from "./ui.js";
 import { management } from "./management.js";
 import { dial } from "./dial.js";
 
-let session, currentEntry, clockTimer;
+let session, currentEntry, clockTimer, displayZone;
 let page = "clock";
 let busy = false;
 const admin = management({ get, write, reload, run });
 const authChanges = typeof BroadcastChannel === "function" ? new BroadcastChannel("orenclocks-auth") : null;
+const authEventKey = "orenclocks:auth-change";
+// Every outstanding read, dialog and submission belongs to one signed-in
+// browser session. A different tab can change its cookie at any time.
+let authScope = new AbortController();
 const tabs = Array.from($("tabs").children);
 const requestedPage = () => tabs.find(tab => tab.pathname === location.pathname)?.dataset.page ?? "clock";
 let navigationQueued = false;
@@ -30,26 +34,64 @@ class ApiError extends Error {
   }
 }
 
-async function request(path, method = "GET", body, key) {
+const businessConflicts = new Set([
+  "already_assigned", "already_clocked_in", "already_voided", "future_entry", "inactive_pair",
+  "inactive_worker", "last_admin", "name_taken", "open_shift", "overlap", "self_lockout",
+  "stale_entry", "timezone_changed", "unchanged_phase", "username_taken"
+]);
+const invalidRequests = new Set([
+  "ambiguous_time", "empty_update", "invalid_active", "invalid_body", "invalid_display_name",
+  "invalid_expected_end", "invalid_fold", "invalid_interval", "invalid_key", "invalid_name",
+  "invalid_reason", "invalid_role", "invalid_time", "invalid_timezone", "missing_expected_end",
+  "nonexistent_time", "unchanged_entry"
+]);
+
+// A proxy can replace the reply even after the database commits. Discard a
+// saved request only for a known result with the expected protocol markers.
+function definitiveFailure(status, code, receipt) {
+  if (status === 409) return businessConflicts.has(code) && ["true", "false"].includes(receipt);
+  if (receipt !== null) return false;
+  if (status === 400) return invalidRequests.has(code);
+  if (status === 404) return code === "not_found";
+  if (status === 410) return code === "expired_key";
+  return status === 422 && ["invalid_id", "invalid_pair", "invalid_username", "invalid_password"].includes(code);
+}
+
+async function request(path, method = "GET", body, action) {
   const headers = { Accept: "application/json" };
   if (body) headers["Content-Type"] = "application/json";
-  if (body && session) headers["X-CSRF-Token"] = session.csrf_token;
-  if (key) headers["Idempotency-Key"] = key;
+  if (session) headers["X-CSRF-Token"] = session.csrf_token;
+  if (action) {
+    headers["Idempotency-Key"] = action.key;
+    // A legacy pending action has no generation. Never supply today's
+    // generation for an earlier action, even if it has no surviving receipt.
+    if (action.generation) headers["X-Orenclocks-Generation"] = action.generation;
+  }
   const url = new URL("/api/" + path, location.origin);
   if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) throw new Error("Invalid path");
+  const scope = authScope.signal;
+  const timeout = AbortSignal.timeout(20000);
   const response = await fetch(url, {
     method, headers, credentials: "same-origin", cache: "no-store", redirect: "error",
-    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000)
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.any?.([scope, timeout]) ?? timeout
   });
   const data = response.status === 204 ? {} : await response.json();
+  // This check also covers browsers without AbortSignal.any and a response
+  // that finished downloading just as another tab changed the session.
+  scope.throwIfAborted();
   const receipt = response.headers.get("Idempotency-Replayed");
-  if (key && response.ok && (![200, 201].includes(response.status) || !["true", "false"].includes(receipt)))
+  if (action && response.ok && (![200, 201].includes(response.status) ||
+      !["true", "false"].includes(receipt) || !data || typeof data !== "object" ||
+      Array.isArray(data) || data.error || !Object.keys(data).length))
     throw new Error("Missing action receipt");
   const replay = receipt === "true";
   if (!response.ok) {
-    if (!data.message || !data.error) throw new Error("Unexpected response");
+    if (typeof data?.message !== "string" || !data.message.trim() ||
+        typeof data.error !== "string" || !data.error.trim()) throw new Error("Unexpected response");
     if (replay) data.message = "Original response · " + data.message;
-    throw new ApiError(response.status, data);
+    const error = new ApiError(response.status, data);
+    error.definitive = definitiveFailure(response.status, data.error, receipt);
+    throw error;
   }
   return { data, replay };
 }
@@ -65,8 +107,11 @@ function notice(message = "", error = false) {
 }
 
 function signIn() {
+  authScope.abort();
+  authScope = new AbortController();
+  navigationQueued = false;
   clearInterval(clockTimer);
-  session = currentEntry = null;
+  session = currentEntry = displayZone = null;
   page = "clock";
   document.title = "Sign in · Orenclocks";
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
@@ -94,11 +139,13 @@ function reportError(error, fallback) {
 
 async function run(task) {
   if (busy) return;
+  const scope = authScope.signal;
   busy = document.body.inert = true;
   notice();
   try {
     await task();
   } catch (error) {
+    if (scope.aborted) return;
     reportError(error, "Could not reach Orenclocks. Check your connection and try again.");
   } finally {
     busy = document.body.inert = false;
@@ -117,9 +164,11 @@ function prefix() {
 
 // Browser storage is untrusted. Only reconstruct the operations this client
 // can create. Reject path traversal, query strings, URL escapes and bad keys.
-function validAction({ method, path, key, secret, payload }) {
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function validAction({ method, path, key, secret, payload, generation }) {
   if (typeof path !== "string" || !payload || typeof payload !== "object" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key)) return false;
+      typeof key !== "string" || !uuid.test(key) ||
+      (generation !== undefined && (typeof generation !== "string" || !uuid.test(generation)))) return false;
   if (method === "POST") {
     if (path === "admin/users") return secret === "password";
     if (["management/entries", "management/clock-in", "management/clock-out"].includes(path)
@@ -164,9 +213,12 @@ function showPending() {
   for (const action of actions) {
     const form = element("form", undefined, "stack");
     form.method = "post";
-    const when = new Date(action.time).toLocaleString("en-US", { timeZone: session.user.timezone });
+    const when = new Date(action.time).toLocaleString("en-US", { timeZone: displayZone });
+    const earlier = action.generation !== session.generation;
     form.append(element("strong", "Unconfirmed · " + action.label + " · " + when),
-      element("p", "Check the current records first. If the request never arrived, retrying will apply it now."));
+      element("p", earlier
+        ? "This request predates a recovery or upgrade. Retry can only retrieve an existing receipt. Check the records before discarding it."
+        : "Check the current records first. If the request never arrived, retrying will apply it now."));
     if (action.secret) {
       const label = element("label", action.secret === "password"
         ? "Re-enter the original password" : "Re-enter the original reason");
@@ -196,23 +248,23 @@ function showPending() {
 
 async function submit(action, original, retry = false, onInvalid) {
   if (!validAction(action)) throw new Error("Invalid pending action");
+  const scope = authScope.signal;
   const storageKey = prefix() + action.key;
   const body = { ...action.payload };
   if (action.secret) body[action.secret] = original;
   try {
-    const result = await request(action.path, action.method, body, action.key);
+    const result = await request(action.path, action.method, body, action);
     localStorage.removeItem(storageKey);
     notice(result.replay ? "Original response · " + action.label + " was already recorded."
                           : action.label + " saved.");
   } catch (error) {
+    if (scope.aborted) return;
     // Authentication may be restored later. Retain the exact action across a
     // login, timeout or server error. An invalid or expired key cannot be reused.
     // Re-entering the reason cannot repair a skipped or repeated minute.
     // A confirmed time validation failure requires a newly reviewed action.
-    const invalidTime = error.status === 400 &&
-      ["nonexistent_time", "ambiguous_time", "invalid_fold", "invalid_time", "invalid_interval"].includes(error.code);
-    const retryInput = retry && action.secret && !invalidTime && [400, 422].includes(error.status);
-    if (!retryInput && [400, 404, 409, 410, 422].includes(error.status) && error.code !== "key_mismatch") {
+    const retryInput = retry && action.secret && error.code === "invalid_" + action.secret;
+    if (error.definitive && !retryInput) {
       localStorage.removeItem(storageKey);
       if (session && !navigationQueued && onInvalid &&
           ([400, 422].includes(error.status) || ["future_entry", "overlap"].includes(error.code))) {
@@ -221,7 +273,13 @@ async function submit(action, original, retry = false, onInvalid) {
         return;
       }
     }
-    if (retry && invalidTime)
+    if (error.status === 409 && error.code === "generation_changed")
+      notice("No matching receipt survived recovery. Check the records with an administrator before discarding this retry or making a new entry.", true);
+    else if (error.status === 409 && error.code === "key_mismatch")
+      notice(error.message + " Check the original request. Your retry is still saved.", true);
+    else if (!error.definitive && error.status !== 401 && error.status !== 403)
+      notice("No confirmed response. The original request is saved on this device.", true);
+    else if (retry && error.definitive && error.status === 400 && !retryInput && action.secret === "reason")
       notice("Time was not saved. Reopen the form in Reports. " + error.message, true);
     else reportError(error, "No confirmed response. The original request is saved on this device.");
   }
@@ -233,13 +291,17 @@ async function submit(action, original, retry = false, onInvalid) {
 
 function write(label, path, payload, method = "POST", onInvalid) {
   return run(async () => {
+    if (!session || !uuid.test(session.generation)) {
+      notice("Refresh the page before submitting. Nothing was sent.", true);
+      return;
+    }
     if (!$("pending").hidden) {
       notice("Resolve the unconfirmed action above before starting another.", true);
       return;
     }
     const secret = Object.hasOwn(payload, "password") ? "password" :
       Object.hasOwn(payload, "reason") ? "reason" : null;
-    const action = { label, path, payload: { ...payload }, method, secret,
+    const action = { label, path, payload: { ...payload }, method, secret, generation: session.generation,
                      key: crypto.randomUUID(), time: Date.now() };
     if (secret) delete action.payload[secret];
     try {
@@ -258,7 +320,7 @@ function write(label, path, payload, method = "POST", onInvalid) {
 
 function renderClock({ entry, server_time }, { jobs }, { entries }) {
   currentEntry = entry;
-  const zone = session.user.timezone;
+  const zone = displayZone;
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" });
   const offset = Date.parse(server_time) - performance.now();
   const tick = () => {
@@ -292,13 +354,24 @@ function renderClock({ entry, server_time }, { jobs }, { entries }) {
   if (!entries.length) $("entries").append(element("li", "Your first shift will appear here.", "subtle"));
 }
 
-async function loadPage() {
+function supportedZone(timezone) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function loadPage(expected = session) {
+  const scope = authScope.signal;
   clearInterval(clockTimer);
   $("loading").hidden = false;
   for (const tab of $("tabs").children) $(tab.dataset.page).hidden = true;
   try {
     const next = await get("session");
-    if (session && (session.user.org_id !== next.user.org_id || session.user.id !== next.user.id)) {
+    if (expected && (expected.user.org_id !== next.user.org_id || expected.user.id !== next.user.id ||
+        expected.csrf_token !== next.csrf_token)) {
       signIn();
       notice("The account changed in another tab. Reload to check who is signed in.", true);
       return;
@@ -314,7 +387,9 @@ async function loadPage() {
     }
     $("person").textContent = user.display_name;
     $("org").textContent = user.organization;
-    $("zone").textContent = user.timezone.replaceAll("_", " ");
+    const supported = supportedZone(user.timezone);
+    displayZone = supported ? user.timezone : "UTC";
+    $("zone").textContent = supported ? displayZone.replaceAll("_", " ") : "UTC · Organization zone unavailable";
     clearInterval(clockTimer);
     $("signin").hidden = true;
     $("workspace").hidden = $("account").hidden = false;
@@ -330,13 +405,21 @@ async function loadPage() {
       }
     }
     showPending();
+    // Keep personal punches and admin recovery available on older installs.
+    // Never silently display or edit a local report in the fallback zone.
+    if (!supported) {
+      const help = isAdmin ? "Choose another time zone in Setup." : "Ask an administrator to update the zone.";
+      notice("This browser cannot display " + user.timezone + ". The personal clock uses UTC. " + help, true);
+      if (page === "reports" || page === "board") return;
+    }
     if (page === "clock") {
       renderClock(...await Promise.all([get("status"), get("catalog"), get("entries")]));
     } else {
       await admin[page](user);
     }
-    $(page).hidden = false;
+    if (!scope.aborted && !navigationQueued) $(page).hidden = false;
   } catch (error) {
+    if (scope.aborted) return;
     const anonymous = !session;
     if (anonymous || error.status === 401) signIn();
     if (error.status !== 401 || !anonymous) {
@@ -358,19 +441,35 @@ function reload() {
   return run(loadPage);
 }
 
+function announceAuth(change) {
+  if (authChanges) authChanges.postMessage(change);
+  else {
+    // Storage events also reach other tabs on browsers without BroadcastChannel.
+    try { localStorage.setItem(authEventKey, change + Date.now()); } catch { /* Storage disabled. */ }
+  }
+}
+
+function otherTabChanged() {
+  // A first session read can be in flight before session has been populated.
+  if (session || busy) {
+    signIn();
+    notice("Your session changed in another tab. Reload or sign in again.", true);
+  }
+}
+
 $("login").onsubmit = event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
   event.target.elements.password.value = "";
   run(async () => {
-    await request("login", "POST", data);
-    authChanges?.postMessage("login");
-    await loadPage();
+    const result = await request("login", "POST", data);
+    announceAuth("login");
+    await loadPage(result.data);
   });
 };
 $("logout").onclick = () => run(async () => {
   await request("logout", "POST", {});
-  authChanges?.postMessage("logout");
+  announceAuth("logout");
   signIn();
 });
 $("refresh").onclick = reload;
@@ -405,12 +504,10 @@ $("start").onsubmit = event => {
   else write("Clock-in", "clock-in", data);
 };
 $("clock-out").onclick = () => write("Clock-out", "clock-out", { entry_id: currentEntry.id });
-window.addEventListener("storage", () => { if (session) showPending(); });
-authChanges?.addEventListener("message", () => {
-  if (session) {
-    signIn();
-    notice("Your session changed in another tab. Reload or sign in again.", true);
-  }
+window.addEventListener("storage", event => {
+  if (event.key === authEventKey) otherTabChanged();
+  else if (session) showPending();
 });
+authChanges?.addEventListener("message", otherTabChanged);
 window.addEventListener("pageshow", event => { if (event.persisted) reload(); });
 reload();

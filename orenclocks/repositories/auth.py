@@ -13,10 +13,11 @@ def actor(conn, token_hash, lock_for=None, lock_with=None):
     return conn.execute(
         """
         SELECT u.id, u.org_id, u.username, u.display_name, u.role,
-               o.name AS organization, o.timezone
+               o.name AS organization, o.timezone, r.generation::text AS generation
         FROM sessions s
         JOIN users u ON (u.org_id,u.id) = (s.org_id,s.user_id)
         JOIN organizations o ON o.id = u.org_id
+        JOIN recovery_state r ON r.singleton
         WHERE s.token_hash = %s AND s.expires_at > clock_timestamp() AND u.active
     """
         + (" FOR UPDATE OF s" if lock_for else ""),

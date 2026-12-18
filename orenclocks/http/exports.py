@@ -1,4 +1,4 @@
-"""Download the same aggregate rows and period shown on the Reports screen."""
+"""Recompute aggregate hours for the requested period at download time."""
 
 import csv
 from io import StringIO

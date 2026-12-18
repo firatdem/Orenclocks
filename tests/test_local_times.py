@@ -79,7 +79,12 @@ def test_correct_one_local_endpoint_preserves_existing_precision(supervisor, see
     del legacy["timezone"]
     original = send(supervisor, ENTRIES, legacy).json
     path = f"/api/entries/{original['id']}/correct"
-    change = {"timezone": NEW_YORK, "ended_at": "2024-01-12T12:30", "reason": "Late finish"}
+    change = {
+        "timezone": NEW_YORK,
+        "ended_at": "2024-01-12T12:30",
+        "expected_ended_at": original["ended_at"],
+        "reason": "Late finish",
+    }
     assert send(supervisor, path, {**change, "started_fold": 0}).status_code == 400
     corrected = send(supervisor, path, change)
     assert corrected.status_code == 201 and corrected.json["replaces_id"] == original["id"]
@@ -92,6 +97,7 @@ def test_moving_winter_entry_to_summer_recomputes_offset_and_protects_retries(su
     path = f"/api/entries/{original['id']}/correct"
     change = {
         "reason": "Correct date",
+        "expected_ended_at": original["ended_at"],
         "timezone": NEW_YORK,
         "started_at": "2025-07-15T08:00",
         "ended_at": "2025-07-15T11:00",

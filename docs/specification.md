@@ -28,7 +28,7 @@ There is one distinct worker across the job. Adding the two phase-level worker c
 
 The four page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. The Supervisor label uses the existing `manager` role in the API and database.
 
-Every role uses the personal clock for its own shifts. Supervisors can punch for active workers. Administrators can punch for any other active team member. The server checks the target role again before replay. An assisted punch requires a reason, uses database time and records the signed-in actor separately from the worker. An open entry for another supervisor or administrator also requires administrator access to close or void through Reports. Completed time remains available for the usual audited corrections.
+Every role uses the personal clock for its own shifts. Supervisors can punch for active workers. Only an administrator can add, correct or void time for a supervisor or administrator. Administrators can punch for any other active team member. A supervisor can review all crew entries but can adjust only worker accounts. The server checks the target's current role on writes and again before replay. An assisted punch requires a reason, uses database time and records the signed-in actor separately from the worker.
 
 The owner creates the first organization and administrator together from a terminal. There is no public registration endpoint. Deactivation, password changes and role changes revoke the affected sessions. Administrators cannot disable or demote themselves. Attempting to disable someone with an open, nonvoided shift returns 409 `open_shift`. The account stays active and visible on Crew. Close the shift or correct it in Reports, then submit a new disable action with a fresh key.
 
@@ -62,14 +62,16 @@ Job and phase must exist together and both must be active for a new assignment. 
 
 All paths below are relative to the host root. Serve browser, assets and API on the same origin. The API expects JSON objects up to 32 KiB. Identifiers are positive integers. Unknown fields are rejected. Success returns 200 unless noted. Errors have `error` and `message`. Requests use exact paths without trailing slashes. Unknown paths return 404. Unsupported methods return 405.
 
-Send the HttpOnly session cookie on all authenticated requests. Include `X-CSRF-Token` on every authenticated write, including logout. All business writes additionally require `Idempotency-Key` containing one UUID v4 per intended action. Login and logout manage sessions separately from business receipts.
+Send the HttpOnly session cookie on all authenticated requests. Include `X-CSRF-Token` on every authenticated write, including logout. The browser also sends this token on authenticated API reads once it has a session. If supplied, it must match the current cookie. A sign-in or sign-out in another tab invalidates in-flight reads and writes in this tab.
+
+For business writes, send a UUID v4 `Idempotency-Key` per intended action and `X-Orenclocks-Generation` from the session's `generation` when that action was first created. Preserve both across retries. Login and logout manage sessions separately from business receipts.
 
 ### Session and worker operations
 
 | Method and path | Input | Result |
 | --- | --- | --- |
-| `POST /api/login` | `username, password` | Session cookie, user profile and `csrf_token` |
-| `GET /api/session` | Cookie | Profile with role, organization, time zone and CSRF token |
+| `POST /api/login` | `username, password` | Session cookie, user profile, `generation` and `csrf_token` |
+| `GET /api/session` | Cookie | User profile, `generation` and `csrf_token` |
 | `POST /api/logout` | Empty JSON object `{}` | Revoke the current session and clear the cookie. Missing, malformed or nonempty bodies return 400 after authentication and CSRF checks, leaving the session active |
 | `GET /api/status` | None | `server_time` plus current `entry` or null |
 | `GET /api/catalog` | None | Active jobs with allowed active phases |
@@ -90,11 +92,13 @@ An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_
 | `POST /api/management/clock-in` | `worker_id, job_id, phase_id, reason` | 201, the worker's new open entry |
 | `POST /api/management/clock-out` | `worker_id, entry_id, reason` | Close only that worker's specified open entry. A stale target returns 409 |
 | `GET /api/reports` | `start, end` | Rows with job and phase IDs and names, `entry_count`, `distinct_workers` and `total_hours` |
-| `GET /api/reports.csv` | Same dates | Same totals with period and time zone, escaped for spreadsheet use |
-| `GET /api/management/entries` | Same dates | Nonvoided crew entries including open time, worker names, `local_times` for the pickers and the viewer's `can_revise` permission |
+| `GET /api/reports.csv` | Same dates | Fresh totals when downloaded, with period and zone, escaped for spreadsheet use |
+| `GET /api/management/entries` | Same dates | One repeatable-read snapshot with `as_of`, `rows` and nonvoided `entries`, including open time, worker IDs and names, `local_times` and `can_revise` |
 | `POST /api/management/entries` | `worker_id, job_id, phase_id, started_at, ended_at, reason` | 201, audited complete missed entry |
-| `POST /api/entries/{id}/correct` | `reason` and changed time, job or phase fields | 201, replacement referencing original |
-| `POST /api/entries/{id}/void` | `reason` | 200, voided entry |
+| `POST /api/entries/{id}/correct` | `reason`, `expected_ended_at` and changed time, job or phase fields | 201, replacement referencing original |
+| `POST /api/entries/{id}/void` | `reason, expected_ended_at` | 200, voided entry |
+
+For both correction and void, copy the original `ended_at` into `expected_ended_at` exactly, including fractional seconds. Send JSON null for an open entry. The server compares it after locking the entry. If a worker has since clocked out or changed phase, the server saves a 409 `stale_entry` response. Review the latest record before making a new request. Older receipts can still replay their original requests.
 
 ### Manual times
 
@@ -123,13 +127,15 @@ Names are 1–100 characters after trimming. Usernames use 3–64 letters, digit
 
 ## Retries and failure behavior
 
-One UUID identifies the intended action. The phone stores it and its request before submission, scoped to the signed-in organization and account. Reloading or signing in again can recover it on that browser. Passwords and free-text reasons are excluded from storage and must be re-entered exactly. Clearing browser storage removes pending actions. The server retains any committed receipts.
+One UUID identifies the intended action. The phone stores it, its recovery generation and its request before submission, scoped to the signed-in organization and account. Reloading or signing in again can recover it on that browser. Passwords and free-text reasons are excluded from storage and must be re-entered exactly. Clearing browser storage removes pending actions. The server retains any committed receipts.
 
 | Condition | Response and effect |
 | --- | --- |
 | First successful business write | Save status, JSON body and required audit events in the same commit |
 | Same scoped key, operation and payload | Return the original status and body with `Idempotency-Replayed: true`. A first result carries `false` |
 | Same key with changed operation, target or payload | 409 `key_mismatch`, retain original receipt |
+| Missing or stale generation, no receipt | 409 `generation_changed`. No mutation. Reconcile before starting another action |
+| Unrecognized response or business conflict missing a receipt indicator | Preserve the original request for manual retry |
 | Already clocked in, stale target, archived assignment or overlap | Save the definitive 409. A fresh deliberate action needs a fresh key |
 | Malformed input, missing key, unknown pair or missing resource | 400, 404 or 422. No terminal receipt |
 | Invalid session, role or CSRF | 401 or 403 before replay. No receipt disclosed |
@@ -166,6 +172,7 @@ Reports use `start=YYYY-MM-DD&end=YYYY-MM-DD` with an exclusive end. Convert eac
 | `job_phases` | Composite key and foreign keys restrict combinations to one organization |
 | `time_entries` | Qualified worker and pair foreign keys, UTC instants, positive duration, optional void and replacement link |
 | `audit_events` | Actor, target, before and after values, timestamp and reason. Trigger rejects updates, deletes and truncation |
+| `recovery_state` | A single random generation ID. Remains stable through restarts and changes on recovery |
 | `action_receipts` | Scoped UUID, operation, keyed fingerprint, response and expiry. Deferred trigger rejects unfinished claims |
 | `schema_migrations` | Ordered SQL file names, SHA-256 checksums and application time |
 
@@ -173,7 +180,7 @@ A partial unique index permits at most one open, nonvoided row per worker. An ad
 
 ## Hosting and boundaries
 
-Gunicorn runs a stateless Flask app with two processes and four threads each. PostgreSQL owns sessions, entries, audits and receipts. The runtime container listens on `0.0.0.0:$PORT`. Compose publishes the app on host loopback only, defaults to port 8000 and keeps the database private on persistent storage. Apply migrations explicitly. Liveness is `GET /health/live`. Readiness is `GET /health/ready` and checks database access and schema history.
+Gunicorn runs a stateless Flask app with two processes and four threads each. PostgreSQL owns sessions, entries, audits and receipts. The runtime container listens on `0.0.0.0:$PORT`. Compose publishes the app on host loopback only, defaults to port 8000 and keeps the database private on persistent storage. Apply migrations explicitly. Liveness is `GET /health/live`. Readiness is `GET /health/ready` and checks database access, migration history, required columns, the recovery generation and critical indexes, constraints and triggers.
 
 A remote installation needs a trusted TLS edge preserving the external Host and exact paths. Set secure cookies, serve at the domain root and keep UI and API together. The app compares any browser Origin to the configured scheme and received Host. It does not infer authority from forwarded headers. The [Cloud Run container contract](https://docs.cloud.google.com/run/docs/container-contract) describes the injected port and platform TLS termination. [Flask's proxy guidance](https://flask.palletsprojects.com/en/stable/deploying/proxy_fix/) explains why forwarded-header trust must match a known proxy topology.
 

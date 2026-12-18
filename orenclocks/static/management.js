@@ -1,5 +1,5 @@
 import { crewBoard } from "./crew.js";
-import { byId as $, button, element, entryRow, jobPicker, options } from "./ui.js";
+import { byId as $, button, element, entryRow, jobPicker, options, workerLabel } from "./ui.js";
 
 const values = form => Object.fromEntries(new FormData(form));
 
@@ -51,7 +51,19 @@ function totals(rows) {
 
 export function management({ get, write, reload, run }) {
   onSubmit("period", reload);
-  onSubmit("organization", data => write("Organization", "admin/organization", data, "PATCH"));
+  const zone = $("organization").elements.timezone;
+  zone.oninput = () => zone.setCustomValidity("");
+  onSubmit("organization", data => {
+    data.timezone = data.timezone.trim();
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: data.timezone });
+    } catch {
+      zone.setCustomValidity("Choose a supported time zone, such as America/New_York or UTC.");
+      zone.reportValidity();
+      return;
+    }
+    write("Organization", "admin/organization", data, "PATCH");
+  });
   onSubmit("job", data => write("Job", "admin/jobs", data));
   onSubmit("phase", data => write("Phase", "admin/phases", data));
   onSubmit("user", data => {
@@ -76,7 +88,7 @@ export function management({ get, write, reload, run }) {
     error.hidden = true;
     form.oninput = () => { error.hidden = true; };
     $("edit-name").textContent = missed ? "Add missed entry" : "Correct entry";
-    $("edit-job").textContent = entry?.worker_name ?? "";
+    $("edit-job").textContent = entry ? workerLabel(entry) : "";
     $("edit-zone").textContent = "Organization time · " + timezone.replaceAll("_", " ");
     $("worker-label").hidden = fields.worker_id.disabled = !missed;
     $("void").hidden = missed;
@@ -85,7 +97,7 @@ export function management({ get, write, reload, run }) {
       : "The original record stays in the audit history.";
     $("close").onclick = () => dialog.close();
     if (missed) {
-      const workers = crew.map(person => ({ id: person.worker_id, name: person.worker_name }));
+      const workers = crew.map(person => ({ id: person.worker_id, name: "#" + person.worker_id + " · " + person.worker_name }));
       options(fields.worker_id, workers, "Choose a worker");
       jobPicker(form, jobs);
     } else {
@@ -93,7 +105,8 @@ export function management({ get, write, reload, run }) {
       $("void").onclick = () => {
         if (fields.reason.reportValidity() && confirm("Void this entry and exclude it from reports?")) {
           dialog.close();
-          write("Voided entry", "entries/" + entry.id + "/void", { reason: fields.reason.value });
+          write("Voided entry", "entries/" + entry.id + "/void",
+            { reason: fields.reason.value, expected_ended_at: entry.ended_at });
         }
       };
     }
@@ -164,6 +177,7 @@ export function management({ get, write, reload, run }) {
       }
       if (Object.keys(changes).length === 1)
         return invalid({ message: "Change a time, job or phase before saving." });
+      if (!missed) changes.expected_ended_at = entry.ended_at;
       dialog.close();
       const path = missed ? "management/entries" : "entries/" + entry.id + "/correct";
       write(missed ? "Missed entry" : "Correction", path, changes, "POST", invalid);
@@ -189,17 +203,21 @@ export function management({ get, write, reload, run }) {
       initialDates(user.timezone, (await get("status")).server_time);
     const bounds = values($("period"));
     const query = "?" + new URLSearchParams(bounds);
-    const [{ rows }, { entries, timezone }, { jobs }, roster] = await Promise.all([
-      get("reports" + query), get("management/entries" + query), get("catalog"), get("board")
+    const [{ rows, entries, timezone, as_of }, { jobs }, roster] = await Promise.all([
+      get("management/entries" + query), get("catalog"), get("board")
     ]);
-    $("bounds").textContent = "Showing " + bounds.start + " to " + bounds.end + " (exclusive).";
+    const checked = new Date(as_of).toLocaleString("en-US", {
+      timeZone: timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+    });
+    $("bounds").textContent = bounds.start + " to " + bounds.end + " (exclusive) · Checked " + checked;
     $("download").href = "/api/reports.csv" + query;
     $("download").hidden = $("missed").hidden = false;
-    $("missed").disabled = !roster.crew.length || !jobs.length;
+    const crew = roster.crew.filter(person => user.role === "admin" || person.can_clock);
+    $("missed").disabled = !crew.length || !jobs.length;
     const today = new Date(roster.server_time).toLocaleDateString("sv-SE", { timeZone: timezone });
     const date = nextDate(bounds.start) === bounds.end ? bounds.start :
       bounds.start <= today && today < bounds.end ? today : "";
-    $("missed").onclick = () => entryForm(jobs, timezone, { date, crew: roster.crew });
+    $("missed").onclick = () => entryForm(jobs, timezone, { date, crew });
     totals(rows);
     $("crew").replaceChildren(...entries.map(entry =>
       entryRow(entry, timezone, row => entryForm(jobs, timezone, { entry: row }), entry.can_revise)));
@@ -233,11 +251,12 @@ export function management({ get, write, reload, run }) {
       ["jobs", "phases", "users", "job-phases"].map(kind => get("admin/" + kind)));
     for (const form of $("setup").querySelectorAll("form")) form.reset();
     $("organization").elements.name.value = user.organization;
+    zone.setCustomValidity("");
     $("organization").elements.timezone.value = user.timezone;
     for (const [kind, records] of Object.entries({ jobs, phases, users })) {
       $(kind).replaceChildren(...records.map(row => {
         const role = row.role === "manager" ? "Supervisor" : row.role;
-        const name = kind === "users" ? row.display_name + " (" + row.username + ") · " + role : row.name;
+        const name = kind === "users" ? row.display_name + " · #" + row.id + " (" + row.username + ") · " + role : row.name;
         const self = kind === "users" && user.id === row.id;
         const action = row.active ? "Disable" : "Enable";
         const controls = element("div", undefined, "actions");

@@ -16,7 +16,9 @@ def execute(actor, operation, payload, change, *, crew_member_id=None):
     except ValueError:
         raise Problem(400, "invalid_key", "Send a UUID v4 Idempotency-Key.") from None
     result, status, replayed = perform(
-        actor, g.token_hash, key, operation, payload, change, crew_member_id=crew_member_id
+        actor, g.token_hash, key, operation, payload, change,
+        generation=request.headers.get("X-Orenclocks-Generation"),
+        crew_member_id=crew_member_id,
     )
     response = jsonify(result)
     response.status_code = status

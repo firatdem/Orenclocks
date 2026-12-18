@@ -80,7 +80,7 @@ def test_board_excludes_inactive_accounts_and_voided_open_entries(app, seed):
     pair = {"job_id": seed["job_id"], "phase_id": seed["phase_id"]}
     entry = send(worker, "/api/clock-in", pair).json["entry"]
     void = f"/api/entries/{entry['id']}/void"
-    assert send(admin, void, {"reason": "Duplicate punch"}).status_code == 200
+    assert send(admin, void, {"reason": "Duplicate punch", "expected_ended_at": None}).status_code == 200
     user = f"/api/admin/users/{seed['worker2_id']}"
     assert send(admin, user, {"active": False}, method="PATCH").status_code == 200
     board = admin.get("/api/board").json
