@@ -1,0 +1,59 @@
+name: ${ORENCLOCKS_PROJECT:?Initialize the installation first}
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: orenclocks
+      POSTGRES_PASSWORD: ${ORENCLOCKS_DB_ADMIN_PASSWORD:?Missing database admin password}
+      APP_DB_PASSWORD: ${ORENCLOCKS_DB_PASSWORD:?Missing app database password}
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_parameter_max_length_on_error=0", "-c", "log_error_verbosity=terse"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./ops/init.sql
+        target: /docker-entrypoint-initdb.d/01-init.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", 'PGPASSWORD="$$APP_DB_PASSWORD" psql -h 127.0.0.1 -U orenclocks -d orenclocks -XAtqc "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 4s
+      start_period: 15s
+      retries: 20
+    networks: [private]
+
+  app:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://orenclocks:${ORENCLOCKS_DB_PASSWORD:?Missing app database password}@db:5432/orenclocks
+      SECRET_KEY: ${ORENCLOCKS_SECRET_KEY:?Missing signing key}
+      COOKIE_SECURE: ${ORENCLOCKS_COOKIE_SECURE:?Choose local or production}
+    ports:
+      - "127.0.0.1:${ORENCLOCKS_PORT:?Missing loopback port}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 10
+    networks: [default, private]
+
+networks:
+  private:
+    internal: true
+
+volumes:
+  postgres_data:

@@ -1,0 +1,221 @@
+"""Organization-scoped PostgreSQL queries. Callers own the transaction."""
+
+from psycopg import sql
+from psycopg.errors import UniqueViolation
+
+
+def organization(conn, org, *, lock=False):
+    return conn.execute(
+        "SELECT id, name, timezone FROM organizations WHERE id = %s"
+        + (" FOR NO KEY UPDATE" if lock else ""),
+        (org,),
+    ).fetchone()
+
+
+def update_organization(conn, org, fields):
+    conn.execute(
+        "UPDATE organizations SET name = %s, timezone = %s WHERE id = %s",
+        (fields["name"], fields["timezone"], org),
+    )
+
+
+def users(conn, org):
+    return conn.execute(
+        """SELECT id, username, display_name, role, active
+             FROM users WHERE org_id = %s ORDER BY username""",
+        (org,),
+    ).fetchall()
+
+
+def insert_user(conn, org, fields):
+    return conn.execute(
+        """INSERT INTO users (org_id, username, display_name, role, password_hash)
+           VALUES (%(org_id)s, %(username)s, %(display_name)s, %(role)s, %(password_hash)s)
+           ON CONFLICT (org_id, username) DO NOTHING
+           RETURNING id, username, display_name, role, active""",
+        {**fields, "org_id": org},
+    ).fetchone()
+
+
+def lock_user(conn, org, user_id):
+    return conn.execute(
+        """SELECT id, username, display_name, role, active FROM users
+           WHERE org_id = %s AND id = %s FOR UPDATE""",
+        (org, user_id),
+    ).fetchone()
+
+
+def has_other_admin(conn, org, user_id):
+    return (
+        conn.execute(
+            """SELECT id FROM users WHERE org_id = %s AND id <> %s
+           AND active AND role = 'admin' LIMIT 1""",
+            (org, user_id),
+        ).fetchone()
+        is not None
+    )
+
+
+def update_user(conn, org, user_id, fields):
+    return conn.execute(
+        """UPDATE users SET display_name = %(display_name)s, role = %(role)s,
+                  active = %(active)s, password_hash = COALESCE(%(password_hash)s, password_hash)
+            WHERE org_id = %(org_id)s AND id = %(id)s
+            RETURNING id, username, display_name, role, active""",
+        {"password_hash": None, **fields, "org_id": org, "id": user_id},
+    ).fetchone()
+
+
+def revoke_sessions(conn, org, user_id):
+    conn.execute("DELETE FROM sessions WHERE org_id = %s AND user_id = %s", (org, user_id))
+
+
+def _catalog_query(template, kind):
+    if kind not in ("jobs", "phases"):
+        raise ValueError("Expected jobs or phases")
+    return sql.SQL(template).format(sql.Identifier(kind))
+
+
+def catalog(conn, org, kind):
+    return conn.execute(
+        _catalog_query("SELECT id, name, active FROM {} WHERE org_id = %s ORDER BY name", kind),
+        (org,),
+    ).fetchall()
+
+
+def insert_item(conn, org, kind, name):
+    return conn.execute(
+        _catalog_query(
+            """INSERT INTO {} (org_id, name) VALUES (%s, %s)
+               ON CONFLICT (org_id, name) DO NOTHING RETURNING id, name, active""",
+            kind,
+        ),
+        (org, name),
+    ).fetchone()
+
+
+def lock_item(conn, org, kind, item_id):
+    return conn.execute(
+        _catalog_query("SELECT id, name, active FROM {} WHERE org_id = %s AND id = %s FOR UPDATE", kind),
+        (org, item_id),
+    ).fetchone()
+
+
+def update_item(conn, org, kind, item_id, fields):
+    try:
+        return conn.execute(
+            _catalog_query(
+                """UPDATE {} SET name = %s, active = %s WHERE org_id = %s AND id = %s
+                   RETURNING id, name, active""",
+                kind,
+            ),
+            (fields["name"], fields["active"], org, item_id),
+        ).fetchone()
+    except UniqueViolation as exc:
+        if exc.diag.constraint_name != f"{kind}_org_id_name_key":
+            raise
+        # The caller rejects the action and rolls back its savepoint.
+        return None
+
+
+def job_phases(conn, org):
+    return conn.execute(
+        """SELECT job_id, phase_id, active FROM job_phases
+           WHERE org_id = %s ORDER BY job_id, phase_id""",
+        (org,),
+    ).fetchall()
+
+
+def lock_pair(conn, org, job_id, phase_id):
+    # Lock the job to serialize even two first-time assignments of the same pair.
+    return conn.execute(
+        """SELECT j.id FROM jobs j JOIN phases p ON p.org_id = j.org_id
+           WHERE j.org_id = %s AND j.id = %s AND p.id = %s
+           FOR NO KEY UPDATE OF j FOR SHARE OF p""",
+        (org, job_id, phase_id),
+    ).fetchone()
+
+
+def job_phase(conn, org, job_id, phase_id):
+    return conn.execute(
+        """SELECT job_id, phase_id, active FROM job_phases
+           WHERE org_id = %s AND job_id = %s AND phase_id = %s""",
+        (org, job_id, phase_id),
+    ).fetchone()
+
+
+def upsert_job_phase(conn, org, job_id, phase_id, active):
+    return conn.execute(
+        """INSERT INTO job_phases (org_id, job_id, phase_id, active)
+           VALUES (%s, %s, %s, %s)
+           ON CONFLICT (org_id, job_id, phase_id) DO UPDATE SET active = EXCLUDED.active
+           RETURNING job_id, phase_id, active""",
+        (org, job_id, phase_id, active),
+    ).fetchone()
+
+
+def report(conn, org, bounds):
+    return conn.execute(
+        """SELECT e.job_id, e.phase_id, j.name AS job_name, p.name AS phase_name,
+                  COUNT(*) AS entry_count, COUNT(DISTINCT e.worker_id) AS distinct_workers,
+                  ROUND(SUM(EXTRACT(EPOCH FROM e.ended_at - e.started_at)) / 3600, 4)
+                      ::double precision AS total_hours
+           FROM time_entries e
+           JOIN jobs j ON j.org_id = e.org_id AND j.id = e.job_id
+           JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id
+           WHERE e.org_id = %s AND e.started_at >= %s AND e.started_at < %s
+             AND e.ended_at IS NOT NULL AND e.voided_at IS NULL
+           GROUP BY e.job_id, e.phase_id, j.name, p.name
+           ORDER BY j.name, p.name""",
+        (org, *bounds),
+    ).fetchall()
+
+
+def entries(conn, org, bounds):
+    return conn.execute(
+        """SELECT e.id, e.worker_id, u.display_name AS worker_name,
+                  e.job_id, j.name AS job_name, e.phase_id, p.name AS phase_name,
+                  e.started_at, e.ended_at, e.replaces_id
+           FROM time_entries e
+           JOIN users u ON u.org_id = e.org_id AND u.id = e.worker_id
+           JOIN jobs j ON j.org_id = e.org_id AND j.id = e.job_id
+           JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id
+           WHERE e.org_id = %s AND e.started_at >= %s AND e.started_at < %s
+             AND e.voided_at IS NULL ORDER BY e.started_at DESC, e.id DESC""",
+        (org, *bounds),
+    ).fetchall()
+
+
+def lock_entry(conn, org, entry_id):
+    # Serialize with punches on the same worker. Re-read the entry after obtaining the lock.
+    worker = conn.execute(
+        """SELECT u.id FROM users u JOIN time_entries e
+             ON u.id = e.worker_id AND u.org_id = e.org_id
+           WHERE e.org_id = %s AND e.id = %s FOR UPDATE OF u""",
+        (org, entry_id),
+    ).fetchone()
+    if worker is None:
+        return None
+    return conn.execute(
+        """SELECT id, worker_id, job_id, phase_id, started_at, ended_at, voided_at, replaces_id
+           FROM time_entries WHERE org_id = %s AND id = %s FOR UPDATE""",
+        (org, entry_id),
+    ).fetchone()
+
+
+def void_entry(conn, org, entry_id, now):
+    conn.execute(
+        "UPDATE time_entries SET voided_at = %s WHERE org_id = %s AND id = %s AND voided_at IS NULL",
+        (now, org, entry_id),
+    )
+
+
+def insert_entry(conn, org, fields, *, replaces_id=None):
+    return conn.execute(
+        """INSERT INTO time_entries
+                  (org_id, worker_id, job_id, phase_id, started_at, ended_at, replaces_id)
+           VALUES (%(org_id)s, %(worker_id)s, %(job_id)s, %(phase_id)s,
+                   %(started_at)s, %(ended_at)s, %(replaces_id)s)
+           RETURNING id, worker_id, job_id, phase_id, started_at, ended_at, voided_at, replaces_id""",
+        {**fields, "org_id": org, "replaces_id": replaces_id},
+    ).fetchone()

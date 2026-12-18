@@ -1,0 +1,58 @@
+"""One transaction owns the action, audit work and immutable HTTP result."""
+
+import hmac
+import json
+
+from psycopg.errors import ExclusionViolation, UniqueViolation
+
+from orenclocks.db import connect
+from orenclocks.errors import Problem
+from orenclocks.repositories import receipts
+from orenclocks.services.auth import identify, keyed_digest
+
+
+def _replay(saved, operation, fingerprint):
+    if saved["expired"] or saved["response"] is None:
+        raise Problem(410, "expired_key", "This action has expired. Check your current status.")
+    if saved["operation"] != operation or not hmac.compare_digest(saved["fingerprint"], fingerprint):
+        raise Problem(409, "key_mismatch", "This key belongs to a different request.")
+    return saved["response"], saved["status"]
+
+
+def _apply(conn, change):
+    try:
+        # The outer transaction already owns the key. A failed switch, correction,
+        # or constraint violation rolls back *all* business writes to this savepoint.
+        with conn.transaction():
+            return change(conn)
+    except Problem as exc:
+        if exc.status != 409:
+            raise
+        return exc.body, 409
+    except (UniqueViolation, ExclusionViolation) as exc:
+        errors = {
+            "one_open_shift": ("already_clocked_in", "You already have an open shift."),
+            "time_entries_no_overlap": ("overlap", "This time overlaps another entry."),
+        }
+        if exc.diag.constraint_name not in errors:
+            raise
+        return Problem(409, *errors[exc.diag.constraint_name]).body, 409
+
+
+def perform(actor, token_hash, key, operation, payload, change):
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    fingerprint = keyed_digest("action", canonical)
+    identity = (actor["org_id"], actor["id"], key)
+    with connect() as conn:
+        # Order requests for this worker and re-check permission before any replay.
+        current = identify(conn, token_hash, lock_for=actor)
+        if any(current[k] != actor[k] for k in ("org_id", "id", "role")):
+            raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
+        saved = receipts.claim(conn, identity, operation, fingerprint)
+        if saved is None:
+            result, status = _apply(conn, change)
+            receipts.finish(conn, identity, result, status)
+        else:
+            result, status = _replay(saved, operation, fingerprint)
+    # Never send a success or a definitive rejection until COMMIT succeeds.
+    return result, status, saved is not None

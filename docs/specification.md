@@ -1,0 +1,166 @@
+# Orenclocks · Product and backend specification
+
+## What the clock records
+
+A time entry represents one worker doing one phase of one job over a continuous interval. The crew board answers who is working where right now. The costing report answers how much completed time belongs to each job and phase.
+
+One portable installation serves one organization. A browser, the application and PostgreSQL are sufficient at runtime. No location, background synchronization, hosted account or AI service is required.
+
+### Acceptance example
+
+Sam works on Bridge House from 8 a.m. to 4 p.m. At 11 a.m., Sam changes phase. Closing and opening at the same instant keeps the boundary exact.
+
+| Job | Phase | Interval | Entries | Workers | Hours |
+| --- | --- | --- | --- | --- | --- |
+| Bridge House | Rough-in | 08:00–11:00 | 1 | 1 | 3 |
+| Bridge House | Finishing | 11:00–16:00 | 1 | 1 | 5 |
+
+There is one distinct worker across the job. Adding the two phase-level worker counts would double-count Sam.
+
+## Roles and pages
+
+| Page | Who can use it | What it does |
+| --- | --- | --- |
+| `/` | Every active account | Sign in, refresh status, clock in or out, switch phase and see the most recent 100 personal entries including voids |
+| `/board` | Manager, administrator | Read the active roster, open job, phase, start and elapsed time. Refresh explicitly for the latest snapshot |
+| `/reports` | Manager, administrator | Review crew entries, filter dates, see completed hours, download CSV, record missed time, correct or void |
+| `/setup` | Administrator | Set name and time zone, manage users, roles and passwords, create or rename jobs and phases, enable allowed pairs |
+
+The four page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. All roles can clock their own work. Managers can record or repair time for another worker only through the reason-bearing management operations.
+
+The owner creates the first organization and administrator together from a terminal. There is no public registration endpoint. Deactivation, password changes and role changes revoke the affected sessions. Administrators cannot disable or demote themselves. Before disabling a worker, resolve open time or locate it afterward in the period's crew entries. The board excludes inactive accounts.
+
+## One clock-in
+
+```text
+Phone              Flask HTTP             Clock service               PostgreSQL
+  | Save key + body    |                       |                           |
+  | POST /api/clock-in |                       |                           |
+  |------------------->| Check session + CSRF  |                           |
+  |                    |---------------------->| Lock worker, recheck      |
+  |                    |                       | session, claim receipt -->|
+  |                    |                       |                           |
+  |                    |                       | Existing key? Replay or    |
+  |                    |                       | reject mismatch / expiry  |
+  |                    |                       |                           |
+  |                    |                       | New key: lock valid pair, |
+  |                    |                       | use database time, insert |
+  |                    |                       | entry + audit + result -->|
+  |                    |                       |<------------------ COMMIT |
+  |<-------------------| 201 and original body |                           |
+  | GET /api/status -->| Read current state ------------------------------>|
+  |<-------------------| Current entry or null                              |
+```
+
+The user and organization come from a revocable session. All personal queries include both identifiers. Role-restricted organization operations use the authenticated organization and a scoped target. A supplied actor or organization field is invalid.
+
+Job and phase must exist together and both must be active for a new assignment. Existing open time can still be closed after the pair is disabled. A switch requires the expected open entry, closes it, opens a different assignment at the same instant and writes both audit events in one transaction. The phone offers a phase change on the same job. To move to a different job from the phone, clock out and select it.
+
+## HTTP contract
+
+All paths below are relative to the host root. Serve browser, assets and API on the same origin. The API expects JSON objects up to 32 KiB. Identifiers are positive integers. Unknown fields are rejected. Success returns 200 unless noted. Errors have `error` and `message`. Requests use exact paths without trailing slashes. Unknown paths return 404. Unsupported methods return 405.
+
+Send the HttpOnly session cookie on all authenticated requests. Include `X-CSRF-Token` on every authenticated write, including logout. All business writes additionally require `Idempotency-Key` containing one UUID v4 per intended action. Login and logout manage sessions separately from business receipts.
+
+### Session and worker operations
+
+| Method and path | Input | Result |
+| --- | --- | --- |
+| `POST /api/login` | `username, password` | Session cookie, user profile and `csrf_token` |
+| `GET /api/session` | Cookie | Profile with role, organization, time zone and CSRF token |
+| `POST /api/logout` | Empty JSON object `{}` | Revoke the current session and clear the cookie. Missing, malformed or nonempty bodies return 400 after authentication and CSRF checks, leaving the session active |
+| `GET /api/status` | None | `server_time` plus current `entry` or null |
+| `GET /api/catalog` | None | Active jobs with allowed active phases |
+| `GET /api/entries` | None | Latest personal entries, newest start first |
+| `POST /api/clock-in` | `job_id, phase_id` | 201 with the new entry |
+| `POST /api/clock-out` | `entry_id` | 200 with the closed entry |
+| `POST /api/switch` | `entry_id, job_id, phase_id` | 201 with the new entry |
+
+An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_at`, `voided_at` and `replaces_id`. Personal responses include the job and phase names. Time values are ISO 8601 instants with a UTC offset, or null where appropriate. Normal punches never accept timestamps from the browser.
+
+### Manager and administrator operations
+
+| Method and path | Input | Result |
+| --- | --- | --- |
+| `GET /api/board` | None | Snapshot time, time zone, on/off counts, active crew and open assignments |
+| `GET /api/reports` | `start, end` | Rows with job and phase IDs and names, `entry_count`, `distinct_workers` and `total_hours` |
+| `GET /api/reports.csv` | Same dates | Same totals with period and time zone, escaped for spreadsheet use |
+| `GET /api/management/entries` | Same dates | Nonvoided crew entries including open time and worker names |
+| `POST /api/management/entries` | `worker_id, job_id, phase_id, started_at, ended_at, reason` | 201, audited complete missed entry |
+| `POST /api/entries/{id}/correct` | `reason` and changed time, job or phase fields | 201, replacement referencing original |
+| `POST /api/entries/{id}/void` | `reason` | 200, voided entry |
+
+A reason is required and limited to 500 characters. Corrections and missed shifts use explicit UTC offsets. They must end after the start and no later than server time. The database rejects overlapping valid time. Correcting an open record requires its end time. A time-only correction can retain an archived assignment. Reassigning it requires a currently allowed pair. A void or correction preserves the prior row, marks it void and excludes it from totals. A rejected replacement leaves the prior row valid.
+
+### Administrator configuration
+
+| Resource | Methods | Fields |
+| --- | --- | --- |
+| `/api/admin/organization` | GET, PATCH | `name` and IANA `timezone` |
+| `/api/admin/users` | GET, POST | `username, display_name, role, password`. Creation returns 201 |
+| `/api/admin/users/{id}` | PATCH | Display name, role, password or `active` |
+| `/api/admin/jobs` and `/api/admin/phases` | GET, POST | `name`. Creation returns 201 |
+| `/api/admin/jobs/{id}` and `/api/admin/phases/{id}` | PATCH | Name or active flag |
+| `/api/admin/job-phases` | GET, PUT | `job_id, phase_id, active`. Enable or disable a pair |
+
+Names are 1–100 characters after trimming. Usernames use 3–64 letters, digits, dots, underscores or hyphens. Passwords use 12–128 characters and scrypt hashes. Roles are `worker`, `manager` and `admin`. PATCH needs at least one permitted field. No API returns password hashes.
+
+## Retries and failure behavior
+
+One UUID identifies the intended action. The phone stores it and its request before submission, scoped to the signed-in organization and account. Reloading or signing in again can recover it on that browser. Passwords and free-text reasons are excluded from storage and must be re-entered exactly. Clearing browser storage removes pending actions. The server retains any committed receipts.
+
+| Condition | Response and effect |
+| --- | --- |
+| First successful business write | Save status, JSON body and required audit events in the same commit |
+| Same scoped key, operation and payload | Return the original status and body with `Idempotency-Replayed: true`. A first result carries `false` |
+| Same key with changed operation, target or payload | 409 `key_mismatch`, retain original receipt |
+| Already clocked in, stale target, archived assignment or overlap | Save the definitive 409. A fresh deliberate action needs a fresh key |
+| Malformed input, missing key, unknown pair or missing resource | 400, 404 or 422. No terminal receipt |
+| Invalid session, role or CSRF | 401 or 403 before replay. No receipt disclosed |
+| Simultaneous requests | Serialize by actor. The second identical request replays. Different keys must each satisfy the business rules |
+| Lock timeout, database fault, dropped connection or proxy error | Roll back if possible. An unknown commit may already have succeeded. Keep the same payload and key for manual retry |
+| After 90 days | 410. Pruning removes the body but retains key and fingerprint permanently. Never reuse it |
+
+The request fingerprint is an HMAC over canonical JSON. The operation is checked separately. The database key is organization, actor and UUID. A worker lock orders competing actions. A savepoint rolls back any partial business writes before saving a known conflict. Other failures abort the whole transaction. PostgreSQL lock waits are limited to four seconds and normal statements to fifteen seconds. A connection error can reach the caller after a commit. A receipt resolves that uncertainty.
+
+**Two important cases**
+
+1. A opens a shift. B is rejected because A is open. Closing A and retrying B replays 409. There are zero open shifts.
+2. An 8 a.m. clock-in commits and its response is lost. Another device clocks out at 4 p.m. A 4:05 retry of the morning key returns the original 201. The separate status call reports zero open shifts.
+
+A phone tap that never reached the server creates no historical record. A manual retry may execute for the first time at the current server time. The interface warns about this before retry. A manager can record verified missed time separately with a reason.
+
+## Periods and costing
+
+Reports use `start=YYYY-MM-DD&end=YYYY-MM-DD` with an exclusive end. Convert each local midnight independently to UTC using the organization time zone. Include completed, nonvoided entries whose start is in `[start, end)`. Sum elapsed seconds before converting to hours. The API rounds each aggregate to four decimals. The screen shows two. A short entry can display as 0.00 hours.
+
+- An entry starting exactly at the end belongs to the next period. Open time is visible in crew review and excluded from cost totals.
+- An 11 p.m.–1 a.m. shift contributes two hours to its start day. An overlap report would assign one hour to each day. This release implements the start-day method.
+- Spring and autumn time changes can make the day 23 or 25 hours long. The two occurrences of 1:30 a.m. on a fall-back day can be an hour apart. Elapsed time is computed from instants.
+- Changing the organization zone changes historical date grouping. Renaming a job or phase updates its displayed label. Stable IDs preserve group identity.
+
+## Database invariants
+
+| Table | Responsibility and constraints |
+| --- | --- |
+| `organizations` | One row enforced by a generated unique constant. Owner-selected name and time zone |
+| `users` | Organization-qualified identity, unique normalized login, constrained role, active flag |
+| `sessions` and `login_attempts` | Hashed opaque session tokens, expiry and per-login failure counters |
+| `jobs` and `phases` | Organization-scoped names and active flags |
+| `job_phases` | Composite key and foreign keys restrict combinations to one organization |
+| `time_entries` | Qualified worker and pair foreign keys, UTC instants, positive duration, optional void and replacement link |
+| `audit_events` | Actor, target, before and after values, timestamp and reason. Trigger rejects updates, deletes and truncation |
+| `action_receipts` | Scoped UUID, operation, keyed fingerprint, response and expiry. Deferred trigger rejects unfinished claims |
+| `schema_migrations` | Ordered SQL file names, SHA-256 checksums and application time |
+
+A partial unique index permits at most one open, nonvoided row per worker. A GiST exclusion constraint prevents overlapping nonvoided intervals for a worker, including historical corrections. Half-open intervals allow adjacent assignments. Clock-out updates only the requested ID matching the actor, organization and still-valid open state.
+
+## Hosting and boundaries
+
+Gunicorn runs a stateless Flask app with two processes and four threads each. PostgreSQL owns sessions, entries, audits and receipts. The runtime container listens on `0.0.0.0:$PORT`. Compose publishes the app on host loopback only, defaults to port 8000 and keeps the database private on persistent storage. Apply migrations explicitly. Liveness is `GET /health/live`. Readiness is `GET /health/ready` and checks database access and schema history.
+
+A remote installation needs a trusted TLS edge preserving the external Host and exact paths. Set secure cookies, serve at the domain root and keep UI and API together. The app compares any browser Origin to the configured scheme and received Host. It does not infer authority from forwarded headers. The [Cloud Run container contract](https://docs.cloud.google.com/run/docs/container-contract) describes the injected port and platform TLS termination. [Flask's proxy guidance](https://flask.palletsprojects.com/en/stable/deploying/proxy_fix/) explains why forwarded-header trust must match a known proxy topology.
+
+The session lasts up to 14 days. Ten failed attempts for the same username within the 15-minute counter window trigger throttling. Apply additional rate limits at the edge. Restrict database ownership and backup access. The audit trigger protects application history from ordinary edits. A database owner can change the schema.
+
+Out of scope for this release are multi-organization hosting, payroll approvals and locks, third-party exports, location enforcement, automatic offline synchronization and old-client compatibility. It is a fresh installation with its own API. It does not import another system's accounts, sessions, time records or identifiers.

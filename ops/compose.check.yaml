@@ -1,0 +1,50 @@
+# The operator supplies fresh credentials and a random project for each test.
+# This file never attaches the installation's database volume or opens a host port.
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: orenclocks
+      POSTGRES_PASSWORD: ${CHECK_DB_ADMIN_PASSWORD:?Run through ops/clock.py}
+      APP_DB_PASSWORD: ${CHECK_DB_PASSWORD:?Run through ops/clock.py}
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_parameter_max_length_on_error=0", "-c", "log_error_verbosity=terse"]
+    volumes:
+      - type: bind
+        source: ./ops/init.sql
+        target: /docker-entrypoint-initdb.d/01-init.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "orenclocks"]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+  test:
+    build:
+      context: .
+      target: test
+    environment:
+      TEST_DATABASE_URL: postgresql://postgres:${CHECK_DB_ADMIN_PASSWORD:?Run through ops/clock.py}@db:5432/orenclocks_test
+  verify:
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: postgresql://orenclocks:${CHECK_DB_PASSWORD:?Run through ops/clock.py}@db:5432/orenclocks
+      SECRET_KEY: ${CHECK_SECRET_KEY:?Run through ops/clock.py}
+      COOKIE_SECURE: "1"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; [urlopen('http://127.0.0.1:8000/health/'+name, timeout=4).close() for name in ('live','ready')]"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+networks:
+  default:
+    internal: true

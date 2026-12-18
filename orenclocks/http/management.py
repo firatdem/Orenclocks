@@ -1,0 +1,206 @@
+"""HTTP contract for local administrators and time reviewers."""
+
+from flask import Blueprint, request
+
+from orenclocks.errors import Problem
+from orenclocks.http.actions import execute
+from orenclocks.http.auth import require
+from orenclocks.services import management
+from orenclocks.validation import body, positive_id
+
+bp = Blueprint("management", __name__)
+
+
+def _patch(*fields):
+    changes = body((), fields)
+    if not changes:
+        raise Problem(400, "empty_update", "Supply at least one field to change.")
+    return changes
+
+
+@bp.get("/api/admin/organization")
+@require("admin")
+def organization(actor):
+    return management.organization(actor)
+
+
+@bp.patch("/api/admin/organization")
+@require("admin")
+def update_organization(actor):
+    data = _patch("name", "timezone")
+    changes = data.copy()
+    if "name" in data:
+        changes["name"] = management.text(data["name"])
+    if "timezone" in data:
+        management.check_timezone(data["timezone"])
+    return execute(
+        actor,
+        "organization.update",
+        data,
+        lambda conn: management.update_organization(conn, actor, changes),
+    )
+
+
+@bp.get("/api/admin/users")
+@require("admin")
+def users(actor):
+    return {"users": management.users(actor)}
+
+
+@bp.post("/api/admin/users")
+@require("admin")
+def create_user(actor):
+    data = body(("username", "display_name", "role", "password"))
+    changes = management.user_fields(data)
+    # The receipt service fingerprints the request, never the salted password hash.
+    return execute(
+        actor,
+        "user.create",
+        data,
+        lambda conn: management.create_user(conn, actor, changes),
+    )
+
+
+@bp.patch("/api/admin/users/<int:user_id>")
+@require("admin")
+def update_user(actor, user_id):
+    data = _patch("display_name", "role", "active", "password")
+    changes = management.user_fields(data)
+    payload = {"id": positive_id(user_id), **data}
+    return execute(
+        actor,
+        "user.update",
+        payload,
+        lambda conn: management.update_user(conn, actor, user_id, changes),
+    )
+
+
+@bp.get("/api/admin/<any(jobs,phases):kind>")
+@require("admin")
+def list_catalog(actor, kind):
+    return {kind: management.catalog(actor, kind)}
+
+
+@bp.post("/api/admin/<any(jobs,phases):kind>")
+@require("admin")
+def create_item(actor, kind):
+    data = body(("name",))
+    name = management.text(data["name"])
+    return execute(
+        actor,
+        f"{kind}.create",
+        data,
+        lambda conn: management.create_item(conn, actor, kind, name),
+    )
+
+
+@bp.patch("/api/admin/<any(jobs,phases):kind>/<int:item_id>")
+@require("admin")
+def update_item(actor, kind, item_id):
+    data = _patch("name", "active")
+    changes = data.copy()
+    if "active" in data:
+        management.check_active(data["active"])
+    if "name" in data:
+        changes["name"] = management.text(data["name"])
+    payload = {"id": positive_id(item_id), **data}
+    return execute(
+        actor,
+        f"{kind}.update",
+        payload,
+        lambda conn: management.update_item(conn, actor, kind, item_id, changes),
+    )
+
+
+@bp.get("/api/admin/job-phases")
+@require("admin")
+def job_phases(actor):
+    return {"job_phases": management.job_phases(actor)}
+
+
+@bp.put("/api/admin/job-phases")
+@require("admin")
+def set_job_phase(actor):
+    data = body(("job_id", "phase_id", "active"))
+    positive_id(data["job_id"])
+    positive_id(data["phase_id"])
+    management.check_active(data["active"])
+    return execute(
+        actor,
+        "job_phase.set",
+        data,
+        lambda conn: management.set_job_phase(conn, actor, data),
+    )
+
+
+def _review(actor, key, select):
+    start, end = request.args.get("start"), request.args.get("end")
+    bounds = management.period(start, end, actor["timezone"])
+    result = select(actor, bounds)
+    return {"start": start, "end": end, "timezone": actor["timezone"], key: result}
+
+
+@bp.get("/api/reports")
+@require("admin", "manager")
+def report(actor):
+    return _review(actor, "rows", management.report)
+
+
+@bp.get("/api/management/entries")
+@require("admin", "manager")
+def entries(actor):
+    return _review(actor, "entries", management.entries)
+
+
+def _entry_fields(data):
+    changes = data.copy()
+    reason = management.text(changes.pop("reason"), "reason", 500)
+    if not changes:
+        raise Problem(400, "empty_update", "Supply at least one correction.")
+    for field, value in changes.items():
+        if field in ("worker_id", "job_id", "phase_id"):
+            positive_id(value)
+        else:
+            changes[field] = management.instant(value)
+    return changes, reason
+
+
+@bp.post("/api/management/entries")
+@require("admin", "manager")
+def record_entry(actor):
+    data = body(("worker_id", "job_id", "phase_id", "started_at", "ended_at", "reason"))
+    fields, reason = _entry_fields(data)
+    return execute(
+        actor,
+        "entry.record",
+        data,
+        lambda conn: management.record_entry(conn, actor, fields, reason),
+    )
+
+
+@bp.post("/api/entries/<int:entry_id>/void")
+@require("admin", "manager")
+def void_entry(actor, entry_id):
+    data = body(("reason",))
+    reason = management.text(data["reason"], "reason", 500)
+    payload = {"id": positive_id(entry_id), **data}
+    return execute(
+        actor,
+        "entry.void",
+        payload,
+        lambda conn: management.revise_entry(conn, actor, entry_id, reason),
+    )
+
+
+@bp.post("/api/entries/<int:entry_id>/correct")
+@require("admin", "manager")
+def correct_entry(actor, entry_id):
+    data = body(("reason",), ("started_at", "ended_at", "job_id", "phase_id"))
+    changes, reason = _entry_fields(data)
+    payload = {"id": positive_id(entry_id), **data}
+    return execute(
+        actor,
+        "entry.correct",
+        payload,
+        lambda conn: management.revise_entry(conn, actor, entry_id, reason, changes),
+    )

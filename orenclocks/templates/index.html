@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f4ec">
+  <title>Orenclocks</title>
+  <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/league-spartan.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <a href="#main" class="skip">Skip to content</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/" aria-label="Orenclocks home"><img alt="" src="/static/mark.svg" width="35" height="35">Orenclocks</a>
+      <nav id="tabs" aria-label="Main" hidden>
+        <a href="/" data-page="clock" aria-current="page">Time clock</a>
+        <a href="/board" data-page="board" hidden>Crew</a>
+        <a href="/reports" data-page="reports" hidden>Reports</a>
+        <a href="/setup" data-page="setup" hidden>Setup</a>
+      </nav>
+      <div class="account" id="account" hidden>
+        <span id="person"></span>
+        <button class="quiet" id="logout">Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <noscript>Enable JavaScript to use the time clock.</noscript>
+    <p id="notice" role="status" aria-live="polite">Connecting…</p>
+    <section class="signin" id="signin" hidden>
+      <div class="sign-fields">
+        <p class="eyebrow">Crew time clock</p>
+        <h1>Sign in</h1>
+        <form id="login" class="stack" method="post">
+          <label>Username<input name="username" autocomplete="username" autocapitalize="none"
+            spellcheck="false" required maxlength="64"></label>
+          <label>Password<input type="password" name="password" autocomplete="current-password"
+            required maxlength="128"></label>
+          <button class="primary">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+      </div>
+      <div class="sign-time" aria-hidden="true">
+        <svg class="dial" id="device-dial" viewBox="-100 -100 200 200"></svg>
+        <div class="device-label"><span>Local time</span><time id="device-time"></time></div>
+      </div>
+    </section>
+    <div id="workspace" hidden>
+      <div class="page-head row">
+        <div>
+          <p class="eyebrow"><span id="org"></span><span id="zone"></span></p>
+          <h1 id="title">Time clock</h1>
+        </div>
+        <button id="refresh" class="outline">
+          <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+            stroke-width="2"><path d="M20 4v6h-6M4 20v-6h6M20 10a8.3 8.3 0 0 0-15-3M4 14a8.3 8.3 0 0 0 15 3"/></svg>
+          Refresh
+        </button>
+      </div>
+      <aside class="stack" id="pending" aria-label="Unconfirmed actions" hidden></aside>
+      <p id="loading" role="status">Loading…</p>
+      <section id="clock" class="columns" aria-label="Time clock" hidden>
+        <div class="card punch">
+          <div class="time-face">
+            <div>
+              <div id="status"></div>
+              <time id="now"></time>
+              <div id="date"></div>
+            </div>
+            <svg class="dial" id="org-dial" aria-hidden="true" viewBox="-100 -100 200 200"></svg>
+          </div>
+          <div class="pad stack">
+            <div class="stack" id="active" hidden>
+              <div>
+                <p class="eyebrow">Job &amp; phase</p>
+                <h2 id="current-job"></h2>
+                <p id="current-phase"></p>
+                <p class="subtle" id="started"></p>
+              </div>
+              <button class="primary" id="clock-out">Clock out</button>
+              <button class="outline" id="change-phase">Change phase</button>
+            </div>
+            <form class="stack" id="start">
+              <label>Job<select name="job_id" required></select></label>
+              <label>Phase<select name="phase_id" required></select></label>
+              <p id="empty-catalog" class="subtle" hidden>No job has an available phase. An administrator can allow phases in Setup.</p>
+              <button class="primary" id="clock-in"></button>
+              <button class="outline" type="button" id="cancel" hidden>Cancel</button>
+            </form>
+          </div>
+        </div>
+        <div class="card history">
+          <h2 class="pad">My recent entries</h2>
+          <ul class="entries" id="entries"></ul>
+        </div>
+      </section>
+      <section class="stack" id="board" aria-label="Crew" hidden>
+        <p class="subtle" id="checked"></p>
+        <div class="columns board-lists">
+          <div class="card">
+            <h2 class="pad row working">On the clock <span id="on-count"></span></h2>
+            <ul class="entries" id="on-clock"></ul>
+          </div>
+          <div class="card">
+            <h2 class="pad row">Off the clock <span id="off-count"></span></h2>
+            <ul class="entries" id="off-clock"></ul>
+          </div>
+        </div>
+      </section>
+      <section class="stack" id="reports" aria-label="Reports" hidden>
+        <form id="period" class="card pad line">
+          <label>Start date<input name="start" type="date" required></label>
+          <label>End date (exclusive)<input name="end" type="date" required></label>
+          <button class="primary">Run report</button>
+        </form>
+        <div class="line">
+          <button id="missed" class="outline">Add missed entry</button>
+          <a id="download" class="outline" download>Download CSV</a>
+        </div>
+        <p class="subtle" id="bounds"></p>
+        <p class="subtle">Hours include completed entries that started in this period. Voided entries are excluded.</p>
+        <div class="card">
+          <h2 class="pad">Hours by job and phase</h2>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Job</th><th>Phase</th><th>Entries</th><th>Workers</th><th>Hours</th></tr></thead>
+              <tbody id="totals"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h2 class="pad">Crew entries</h2>
+          <ul class="entries" id="crew"></ul>
+        </div>
+      </section>
+      <section class="stack" id="setup" aria-label="Setup" hidden>
+        <div class="card pad stack">
+          <h2>Organization</h2>
+          <form class="line" id="organization">
+            <label>Name<input name="name" required maxlength="100"></label>
+            <label>Time zone<input name="timezone" required placeholder="America/Denver"></label>
+            <button class="outline">Save</button>
+          </form>
+        </div>
+        <div class="columns">
+          <div class="card pad stack">
+            <h2>Jobs</h2>
+            <form class="line" id="job">
+              <label>Job name<input name="name" required maxlength="100"></label>
+              <button class="outline">Add job</button>
+            </form>
+            <ul id="jobs"></ul>
+          </div>
+          <div class="card pad stack">
+            <h2>Phases</h2>
+            <form class="line" id="phase">
+              <label>Phase name<input name="name" required maxlength="100"></label>
+              <button class="outline">Add phase</button>
+            </form>
+            <ul id="phases"></ul>
+          </div>
+        </div>
+        <div class="card pad stack">
+          <h2>Allowed phases</h2>
+          <form class="line" id="allow">
+            <label>Job<select name="job_id" required></select></label>
+            <label>Phase<select name="phase_id" required></select></label>
+            <button class="primary">Allow phase</button>
+          </form>
+          <ul id="pairs"></ul>
+        </div>
+        <div class="card pad stack">
+          <h2>Team</h2>
+          <form class="stack" id="user" method="post">
+            <div class="line">
+              <label>Display name<input name="display_name" required maxlength="100"></label>
+              <label>Username<input name="username" required pattern="[a-z0-9_.\-]{3,64}" maxlength="64"
+                autocapitalize="none" autocomplete="off" title="3–64 lowercase letters, numbers, periods, underscores or hyphens"></label>
+              <label>Role<select name="role"><option value="worker">Worker</option>
+                <option value="manager">Manager</option><option value="admin">Admin</option></select></label>
+            </div>
+            <div class="line">
+              <label>Password<input type="password" name="password" required minlength="12" maxlength="128"
+                placeholder="12 or more characters" autocomplete="new-password"></label>
+              <button class="primary">Create user</button>
+            </div>
+          </form>
+          <ul id="users"></ul>
+        </div>
+      </section>
+    </div>
+  </main>
+  <dialog id="edit" aria-labelledby="edit-name">
+    <form id="correction" class="pad stack">
+      <h2 id="edit-name">Correct entry</h2>
+      <p id="edit-job"></p>
+      <label id="worker-label" hidden>Worker<select name="worker_id" disabled required></select></label>
+      <label>Job<select name="job_id" required></select></label>
+      <label>Phase<select name="phase_id" required></select></label>
+      <p class="subtle">Use ISO date and time with a UTC offset, such as 2026-03-16T08:00:00-04:00. Z means UTC.</p>
+      <label>Start<input name="started_at" required></label>
+      <label>End<input name="ended_at" required></label>
+      <label>Reason<input name="reason" required maxlength="500"></label>
+      <p class="subtle" id="audit-note">The original record stays in the audit history.</p>
+      <div class="line">
+        <button id="save-entry" class="primary">Save correction</button>
+        <button class="outline" id="void" type="button">Void entry</button>
+        <button class="quiet" id="close" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="edit-user" aria-labelledby="user-heading">
+    <form id="account-settings" class="pad stack" method="post">
+      <h2 id="user-heading">Edit account</h2>
+      <label>Display name<input name="display_name" required maxlength="100"></label>
+      <label>Role<select name="role"><option value="worker">Worker</option>
+        <option value="manager">Manager</option><option value="admin">Admin</option></select></label>
+      <label>New password (optional)<input type="password" name="password" minlength="12" maxlength="128"
+        autocomplete="new-password" placeholder="Leave empty to keep the password"></label>
+      <p class="subtle">Changing a password or role signs this person out on all devices.</p>
+      <div class="line">
+        <button class="primary">Save changes</button>
+        <button class="quiet" id="cancel-user" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

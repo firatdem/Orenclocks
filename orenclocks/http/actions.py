@@ -1,0 +1,22 @@
+"""HTTP boundary for authenticated mutations."""
+
+from uuid import UUID
+
+from flask import g, jsonify, request
+
+from orenclocks.errors import Problem
+from orenclocks.services.actions import perform
+
+
+def execute(actor, operation, payload, change):
+    try:
+        key = UUID(request.headers.get("Idempotency-Key", ""))
+        if key.version != 4:
+            raise ValueError
+    except ValueError:
+        raise Problem(400, "invalid_key", "Send a UUID v4 Idempotency-Key.") from None
+    result, status, replayed = perform(actor, g.token_hash, key, operation, payload, change)
+    response = jsonify(result)
+    response.status_code = status
+    response.headers["Idempotency-Replayed"] = "true" if replayed else "false"
+    return response

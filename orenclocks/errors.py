@@ -1,0 +1,12 @@
+class Problem(Exception):
+    """A public, safe-to-display API error."""
+
+    def __init__(self, status, code, message):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+    @property
+    def body(self):
+        return {"error": self.code, "message": self.message}
