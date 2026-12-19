@@ -4,7 +4,7 @@ Run these commands on the chosen host from a trusted checkout. This path uses Py
 
 For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
 
-The private source candidate is `v0.4.0-rc.1`. Before running a Git checkout, compare `git rev-parse HEAD` and `git rev-parse 'v0.4.0-rc.1^{commit}'` with the trusted full commit ID supplied by the maintainer. Record that ID with the installation and every backup. Use the same revision for manual and agent installs. Before public release, the maintainer should select the exact tested release tag and publish its commit ID in the release notes.
+The tested release candidate is `v0.4.0-rc.1`. Before running setup, verify that `git rev-parse HEAD` and `git rev-parse 'v0.4.0-rc.1^{commit}'` both return `9620139821035ae4e39b53a923a37599cc27a781`. Stop if either differs. Record the revision with the installation and every backup. Use the same revision for manual and agent installs.
 
 ## Inspect before changing anything
 

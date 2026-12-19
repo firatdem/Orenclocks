@@ -1,8 +1,8 @@
 # Orenclocks
 
-Orenclocks is a self-hosted time clock for small crews. Workers choose a job and phase on their phone. Supervisors can see who's working where, clock workers in and out, and export hours by job and phase.
+Orenclocks is a self-hosted time clock for small crews. It tracks hours by job and phase so the next estimate can draw on how much time the crew spent on rough-in, finishing and other work.
 
-[Install with an agent](#install-with-an-agent) · [Install manually](#install-manually) · [View all screenshots](docs/screenshots.md) · [Read the engineering decisions](docs/decisions.md)
+[Install with an agent](#install-with-an-agent) · [Install manually](#install-manually) · [Screenshots](docs/screenshots.md) · [Engineering decisions](docs/engineering-quick-reference.md) · [Test results](docs/verification.md)
 
 <p align="center">
   <img src="docs/screenshots/crew.png" width="71%" alt="Crew board with five people clocked in, including Sam Lee working on wiring at Birch Library">
@@ -11,7 +11,9 @@ Orenclocks is a self-hosted time clock for small crews. Workers choose a job and
 
 *The same shift on the crew board and Sam’s phone. All records shown are fictional.*
 
-One installation serves one organization. Flask and PostgreSQL run without a hosted account, AI service or external runtime API. The [v0.4.0-rc.1 release candidate](CHANGELOG.md) has been tested locally with Docker Compose. Use fictional data until you validate a deployment. Review [open container findings](docs/verification.md#container-findings) before internet exposure. Report sensitive issues [privately](SECURITY.md). See the [verification record](docs/verification.md) for coverage and remaining checks.
+Workers clock in and switch phases on their phones. Supervisors can see who's working where, correct entries with a reason and export hours by job, phase or worker. Each installation runs one organization on Flask and PostgreSQL with Docker Compose. No hosted account or AI service is needed.
+
+**[v0.4.0-rc.1](CHANGELOG.md) is a release candidate for evaluation.** Start with fictional data. Review the [deployment checks](docs/deployment.md#acceptance-checks) and [container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
 
 ## Who can do what
 
@@ -33,15 +35,26 @@ Sam clocks in at 8 a.m., changes phase at 11 a.m. and clocks out at 4 p.m. The c
 | Bridge House | Rough-in | 1 | 1 | 3 |
 | Bridge House | Finishing | 1 | 1 | 5 |
 
-Suppose Sam's phone lost the 8 a.m. response and Sam clocked out on another device. When the phone retries the morning action at 4:05 p.m., the server returns the original receipt. Sam stays clocked out. See the [two-session tests](tests/test_clock.py) and the [phase report](docs/screenshots/phase-report.png).
+## Backend design
+
+Follow [one clock-in](docs/specification.md#one-clock-in) from the browser through Flask to PostgreSQL. Three failure cases explain the design.
+
+| What can go wrong? | How the clock handles it |
+| --- | --- |
+| [Two devices clock in at once](tests/test_clock.py#L128-L150) | A PostgreSQL partial unique index permits only one open, nonvoided entry per worker. A [clock-out](tests/test_clock.py#L172-L178) names the exact entry so an old tab cannot close a later shift. |
+| [A phone loses the morning reply](tests/test_clock.py#L66-L103) | After another device clocks out at 4 p.m., a 4:05 retry of the morning key returns the original receipt. The worker stays clocked out. A saved business rejection also survives a retry. |
+| [An audit write fails mid-switch](tests/test_clock.py#L236-L251) | PostgreSQL rolls back both time changes, the audit events and the receipt together. The original entry remains open. |
+
+The [engineering quick reference](docs/engineering-quick-reference.md) links to all [24 decisions](docs/decisions.md), including the trade-offs and conditions that would change them.
 
 ## Install with an agent
 
-Paste this into a coding agent with access to the repository and a terminal on your computer.
+Give this prompt to a coding agent with terminal access on the computer where you want to run Orenclocks. The agent and manual paths use the same [operator commands](docs/deployment.md).
 
 ```text
 Install tag v0.4.0-rc.1 of https://github.com/firatdem/Orenclocks locally.
-Check the tag, record the commit and stop if the revision cannot be verified.
+Verify the tag resolves to 9620139821035ae4e39b53a923a37599cc27a781 before
+running anything from the checkout. Stop on a mismatch.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 ```
@@ -50,9 +63,9 @@ The agent handles the setup commands. You enter the first administrator details 
 
 ## Install manually
 
-Start in a persistent directory on the computer that will run Orenclocks. You need Git or a source archive, Python 3.10+, Docker with Linux containers and current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. If an installation already exists, follow the [operator guide](docs/deployment.md) before making changes.
+Start in a persistent directory on the computer that will run Orenclocks. For the commands below, use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. If an installation already exists, follow the [operator guide](docs/deployment.md) before making changes.
 
-Clone the repository or open the extracted folder containing `compose.yaml`.
+Clone the tested tag. Before running setup, check that the last command prints `9620139821035ae4e39b53a923a37599cc27a781`. Stop if it differs.
 
 ```sh
 git clone --branch v0.4.0-rc.1 --single-branch https://github.com/firatdem/Orenclocks.git

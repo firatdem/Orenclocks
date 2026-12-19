@@ -1,6 +1,6 @@
 # Maintainer release checklist
 
-The source candidate is `v0.4.0-rc.1`. A private Git tag identifies the tested source. Publication, a GitHub release, billing changes and deployment each require separate owner approval.
+The Git tag `v0.4.0-rc.1` identifies the [tested source](https://github.com/firatdem/Orenclocks/commit/9620139821035ae4e39b53a923a37599cc27a781). A GitHub release, billing changes and deployment each require separate owner approval.
 
 ## Verify the candidate
 

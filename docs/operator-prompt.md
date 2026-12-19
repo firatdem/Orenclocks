@@ -2,11 +2,12 @@
 
 ## On this computer
 
-Give a coding agent with terminal access this prompt. If the repository is private, sign in to Git locally with an account that has read access. Keep tokens out of chat.
+Give this prompt to a coding agent with terminal access on the target computer. A public clone requires no GitHub credentials. Keep tokens and passwords out of chat.
 
 ```text
 Install tag v0.4.0-rc.1 of https://github.com/firatdem/Orenclocks locally.
-Check the tag, record the commit and stop if the revision cannot be verified.
+Verify the tag resolves to 9620139821035ae4e39b53a923a37599cc27a781 before
+running anything from the checkout. Stop on a mismatch.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 ```

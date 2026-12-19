@@ -2,7 +2,7 @@
 
 ## Reporting a problem privately
 
-Use [Report a vulnerability](https://github.com/firatdem/Orenclocks/security/advisories/new) when private reporting is available. During private testing, contact the maintainer through the private channel used to grant repository access. If neither route is available, ask the maintainer for a private contact without including any details of the issue.
+Sign in to GitHub and use [Report a vulnerability](https://github.com/firatdem/Orenclocks/security/advisories/new). If you cannot access the form, ask the maintainer for a private contact without including any details of the issue.
 
 Keep security findings out of public issues and pull requests. Include the affected release or commit, deployment mode, expected behavior, observed impact and a minimal example with fictional data. A request ID can help a local operator correlate an error. Never send real employee data, raw logs, session values, environment files, passwords, dumps or screenshots of a live crew.
 

@@ -2,7 +2,7 @@
 
 ## v0.4.0-rc.1
 
-Release candidate for private evaluation. Operators should read the [upgrade and rollback guide](docs/deployment.md#upgrade-and-rollback).
+Release candidate for evaluation at [`9620139821035ae4e39b53a923a37599cc27a781`](https://github.com/firatdem/Orenclocks/commit/9620139821035ae4e39b53a923a37599cc27a781). Operators should read the [upgrade and rollback guide](docs/deployment.md#upgrade-and-rollback).
 
 ### Changes
 

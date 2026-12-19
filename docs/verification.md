@@ -13,13 +13,15 @@ The release candidate was tested on disposable loopback installations with ficti
 | Reports | A real PostgreSQL fixture exported 10,000 distinct rows with matching job and phase IDs. A 10,001st entry triggered the documented export limit. Two 50-entry pages had disjoint IDs and both retained the full summary. Regression tests include 124 workers with tied starts |
 | Installation and upgrade | Fresh setup passed binding, schema, administrator and JSON checks. An isolated v0.3 backup restored on both versions. Migration 006 invalidated old sessions. Existing passwords still worked for all three roles. Restart preserved eight business tables, comparing the pre-existing columns. A new backup passed isolated restore |
 | Responsive layout | Chrome checked all five workspace pages at 320, 390, 768, 937 and 1280 CSS pixels. No horizontal page overflow or uncaught script errors during the workflow |
-| Release automation | Both Ruff targets and actionlint passed locally. Hosted Actions execution and branch enforcement require separate validation |
+| Release automation | Both Ruff targets and actionlint passed locally. [GitHub Actions](https://github.com/firatdem/Orenclocks/actions/runs/50409848432) passed lint, PostgreSQL tests, Gunicorn probes and browser tests at [`9620139`](https://github.com/firatdem/Orenclocks/commit/9620139821035ae4e39b53a923a37599cc27a781) |
 
 ### Container findings
 
 A local Trivy 0.77.0 scan of the built Linux amd64 images after Debian updates and recompiling gosu found no high or critical package findings with a listed fix. There were still 49 high findings for the app image and 89 high and three critical findings for the database image. Counts are package matches. They can change with the vulnerability database and do not establish application reachability.
 
 The critical Debian Bookworm matches were [SQLite CVE-2025-7458](https://security-tracker.debian.org/tracker/CVE-2025-7458), [libxml2 CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) and [zlib CVE-2023-45853](https://security-tracker.debian.org/tracker/CVE-2023-45853). Debian marks the latter ignored because the affected contrib/minizip code is not built by that package. Keep the findings visible. Recheck the built artifacts, their exposure and available patches before an internet-facing deployment. No independent security assessment is claimed.
+
+The 141 package matches represented 43 distinct CVEs. A review of the rebuilt images and the default Compose configuration found no path from a built-in web request to the affected operations. For example, the database binary links to libxml2, but the application has no SQL/XML queries or XML imports. Reassess before adding those features or giving other clients database access. The review covered the reported identifiers only.
 
 ## Prior preview checks
 
