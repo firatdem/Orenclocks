@@ -68,8 +68,9 @@ Start in a persistent directory on the computer that will run Orenclocks. For th
 Clone the tested tag. Before running setup, check that the last command prints `9620139821035ae4e39b53a923a37599cc27a781`. Stop if it differs.
 
 ```sh
-git clone --branch v0.4.0-rc.1 --single-branch https://github.com/firatdem/Orenclocks.git
+git clone --no-checkout https://github.com/firatdem/Orenclocks.git
 cd Orenclocks
+git switch --detach v0.4.0-rc.1
 git rev-parse HEAD
 ```
 
