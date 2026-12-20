@@ -6,9 +6,8 @@ Give this prompt to a coding agent with terminal access on the target computer. 
 
 ```text
 Install tag v0.4.0-rc.2 of https://github.com/firatdem/Orenclocks locally.
-Before running project code, verify the tag and HEAD against the full commit at
-https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.2.txt
-Stop if unavailable or different.
+Before running project code, verify that the tag and HEAD both resolve to
+a1000e541c290abe94bfbe7b0816fec36b5de040. Stop if either differs.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 ```
