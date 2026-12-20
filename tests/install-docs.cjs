@@ -1,0 +1,40 @@
+// Check both the tagged checkout and the public instructions without network access.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..");
+const read = file => fs.readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n");
+const readme = read("README.md");
+const guide = read("docs/deployment.md");
+const agents = read("AGENTS.md");
+
+test("preflight accounts for stopped projects and persistent data", () => {
+  for (const doc of [readme, guide, agents]) assert.match(doc, /docker compose ls --all/);
+  for (const doc of [guide, agents]) assert.match(doc, /docker volume ls/);
+  assert.match(guide, /\.HostConfig\.PortBindings/);
+});
+
+test("manual and agent instructions verify the same candidate before setup", () => {
+  const prompt = doc => doc.split("```text\n")[1].split("\n```")[0];
+  const message = prompt(readme);
+  assert.equal(message, prompt(read("docs/operator-prompt.md")));
+  const tag = read("CHANGELOG.md").match(/^## (v\S+)/m)[1];
+  assert.ok(message.includes(`Install tag ${tag} `));
+  assert.ok(readme.includes(`git switch --detach ${tag}`));
+  const file = `docs/revisions/${tag}.txt`;
+  const url = `https://raw.githubusercontent.com/firatdem/Orenclocks/main/${file}`;
+  // The tag can link to its own revision. Only the subsequent commit can embed it.
+  let expected = url;
+  if (fs.existsSync(path.join(root, file))) {
+    expected = read(file).trim();
+    assert.match(expected, /^[a-f0-9]{40}$/);
+  }
+  assert.ok(message.includes(expected));
+  for (const doc of [readme.split("## Install manually")[1], guide]) {
+    assert.ok(doc.includes(`refs/tags/${tag}^{commit}`));
+    assert.ok(doc.includes("git rev-parse HEAD"));
+    assert.ok(doc.includes(expected));
+  }
+});

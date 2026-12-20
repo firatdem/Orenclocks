@@ -2,7 +2,19 @@
 
 Orenclocks is a self-hosted time clock for small crews. It tracks hours by job and phase so the next estimate can draw on how much time the crew spent on rough-in, finishing and other work.
 
-[Install with an agent](#install-with-an-agent) · [Install manually](#install-manually) · [Screenshots](docs/screenshots.md) · [Engineering decisions](docs/engineering-quick-reference.md) · [Test results](docs/verification.md)
+## Quick start
+
+**Joining a crew?** Open the link from your administrator. Sign in, replace your temporary password and sign back in. In **Time clock**, choose your job and phase, then tap **Clock in**. Tap **Change phase** when the work changes and **Clock out** when you finish.
+
+**Trying it on your own computer?** You'll need Git, Python 3.10+ and Docker with Compose. No subscription or AI service is required.
+
+1. [Copy the agent prompt](#install-with-an-agent) or [follow the manual steps](#install-manually). Enter the first admin password privately in your terminal.
+2. After verification, open [the local clock](http://127.0.0.1:8000/) on that computer. Use your chosen port if you changed it.
+3. [Try a shift with fictional data](#try-a-shift-with-fictional-data). Check that **Reports** shows separate hours for each phase.
+
+For crew access from phones, [set up HTTPS](docs/deployment.md#production-behind-https) on a host you control. The local trial is reachable only on the installation computer.
+
+[Screenshots](docs/screenshots.md) · [Engineering decisions](docs/engineering-quick-reference.md) · [Test results](docs/verification.md)
 
 <p align="center">
   <img src="docs/screenshots/crew.png" width="71%" alt="Crew board with five people clocked in, including Sam Lee working on wiring at Birch Library">
@@ -11,9 +23,9 @@ Orenclocks is a self-hosted time clock for small crews. It tracks hours by job a
 
 *The same shift on the crew board and Sam’s phone. All records shown are fictional.*
 
-Workers clock in and switch phases on their phones. Supervisors can see who's working where, correct entries with a reason and export hours by job, phase or worker. Each installation runs one organization on Flask and PostgreSQL with Docker Compose. No hosted account or AI service is needed.
+Supervisors can see who's working where, correct entries with a reason and export hours by job, phase or worker. Each installation runs one organization on Flask and PostgreSQL with Docker Compose.
 
-**[v0.4.0-rc.1](CHANGELOG.md) is a release candidate for evaluation.** Start with fictional data. Review the [deployment checks](docs/deployment.md#acceptance-checks) and [container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
+**[v0.4.0-rc.2](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [previous container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
 
 ## Who can do what
 
@@ -52,9 +64,10 @@ The [engineering quick reference](docs/engineering-quick-reference.md) links to 
 Give this prompt to a coding agent with terminal access on the computer where you want to run Orenclocks. The agent and manual paths use the same [operator commands](docs/deployment.md).
 
 ```text
-Install tag v0.4.0-rc.1 of https://github.com/firatdem/Orenclocks locally.
-Verify the tag resolves to 9620139821035ae4e39b53a923a37599cc27a781 before
-running anything from the checkout. Stop on a mismatch.
+Install tag v0.4.0-rc.2 of https://github.com/firatdem/Orenclocks locally.
+Before running project code, verify the tag and HEAD against the full commit at
+https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.2.txt
+Stop if unavailable or different.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 ```
@@ -63,18 +76,19 @@ The agent handles the setup commands. You enter the first administrator details 
 
 ## Install manually
 
-Start in a persistent directory on the computer that will run Orenclocks. For the commands below, use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. If an installation already exists, follow the [operator guide](docs/deployment.md) before making changes.
+Start in a persistent directory on the computer that will run Orenclocks. Use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. [Check the host](docs/deployment.md#inspect-before-changing-anything) first. Run `docker compose ls --all` to include stopped installations. For an existing installation, follow the [upgrade guide](docs/deployment.md#upgrade-and-rollback).
 
-Clone the tested tag. Before running setup, check that the last command prints `9620139821035ae4e39b53a923a37599cc27a781`. Stop if it differs.
+For a new installation, clone the candidate below. The last two commands must each print the [published commit for v0.4.0-rc.2](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.2.txt). Stop if the reference is missing or either value differs.
 
 ```sh
 git clone --no-checkout https://github.com/firatdem/Orenclocks.git
 cd Orenclocks
-git switch --detach v0.4.0-rc.1
+git switch --detach v0.4.0-rc.2
+git rev-parse 'refs/tags/v0.4.0-rc.2^{commit}'
 git rev-parse HEAD
 ```
 
-For a fresh local installation, initialize the configuration and database. If port 8000 is busy, append `--port 8010` to the first command and use that port below.
+Initialize the configuration and database. If port 8000 is in use or assigned to a stopped project, append `--port N` with an available port number to the first command and use that port below.
 
 ```sh
 python ops/clock.py init --local
@@ -138,4 +152,8 @@ The browser client lives in `orenclocks/templates` and `orenclocks/static`. HTTP
 
 ## License
 
-Orenclocks is licensed under the [Apache License, Version 2.0](LICENSE). The [bundled fonts](orenclocks/static/fonts/README.md) retain their own copyright notices and SIL Open Font License 1.1 terms.
+Orenclocks was created by [firatdem](https://github.com/firatdem). You can use, modify and distribute it for free under the [Apache License, Version 2.0](LICENSE), including for commercial use.
+
+When redistributing Orenclocks, include the license. For derivative works you distribute, preserve the applicable credit in [NOTICE](NOTICE) and mark modified files as described in section 4. Running the clock for your crew does not require an on-screen credit.
+
+The [bundled fonts](orenclocks/static/fonts/README.md) retain their own copyright notices and SIL Open Font License 1.1 terms.

@@ -4,7 +4,7 @@ Run these commands on the chosen host from a trusted checkout. This path uses Py
 
 For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
 
-The tested release candidate is `v0.4.0-rc.1`. Before running setup, verify that `git rev-parse HEAD` and `git rev-parse 'v0.4.0-rc.1^{commit}'` both return `9620139821035ae4e39b53a923a37599cc27a781`. Stop if either differs. Record the revision with the installation and every backup. Use the same revision for manual and agent installs.
+For `v0.4.0-rc.2`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.2^{commit}'` with the [published commit for v0.4.0-rc.2](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.2.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
 
 ## Inspect before changing anything
 
@@ -13,13 +13,24 @@ python --version
 docker context show
 docker version
 docker compose version
-docker compose ls
+docker compose ls --all
 docker volume ls
+docker ps --all --format '{{.Names}} {{.Status}}'
 ```
 
-Confirm the Docker context is the intended local engine and the account is trusted to control it. Check disk space, the proposed port, any existing installation, DNS, backup destination and maintenance window. Account for hosting, disk growth, backup storage, egress and domain costs. The commands below create a Compose project, pull images, build the app, create a persistent volume and bind a loopback port. Get explicit authorization before live deployment or public, billable or destructive changes.
+Confirm the Docker context is the intended local engine and the account is trusted to control it. Check disk space, DNS, backup destination and maintenance window. For existing installations, check when the last backup and isolated restore succeeded. Keep stopped projects and their volumes intact.
 
-An existing `.env` belongs to its installation. If a config has gone missing, recover it from secure storage. A newly generated project ID selects a different volume. Stop and investigate unfamiliar volumes or projects.
+Check host listeners with `ss -ltn` on Linux or `Get-NetTCPConnection -State Listen` on Windows. A stopped container can still have a port assigned for its next start. For each relevant container, substitute its name for `CONTAINER` to see only the configured port bindings.
+
+```sh
+docker container inspect --format '{{json .HostConfig.PortBindings}}' CONTAINER
+```
+
+For a new installation, avoid ports used by listeners or assigned to existing projects. If port 8000 is taken, add `--port N` to the first `init` command with an available port number. Leave other installations unchanged.
+
+Account for hosting, disk growth, backup storage, egress and domain costs. The commands below create a Compose project, pull images, build the app, create a persistent volume and bind a loopback port. Get explicit authorization before live deployment or public, billable or destructive changes.
+
+Check for `.env` by filename only. An existing `.env` belongs to its installation. If a config has gone missing, recover it from secure storage. A newly generated project ID selects a different volume. Stop and investigate unfamiliar volumes or projects.
 
 **Use persistent storage for the checkout.** The database container mounts `ops/init.sql` from its original path even after initialization. Keep the checkout and generated `.env` together. A temporary directory such as `/tmp` can disappear on restart and prevent the container from starting. If the bind mount disappears, restore the trusted file and configuration at the original path before starting the same project. Keep its existing volume.
 

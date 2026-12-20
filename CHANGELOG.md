@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0-rc.2
+
+- Added a quick start for workers and first-time operators. Manual and agent installs check the same [candidate commit](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.2.txt) from either the public README or the tagged checkout.
+- Preflight now includes stopped Compose projects, their assigned ports and persistent volumes.
+- Added the project [attribution notice](NOTICE) to the source and both container images under Apache 2.0.
+- No application behavior or database schema changes from rc.1.
+
 ## v0.4.0-rc.1
 
 Release candidate for evaluation at [`9620139821035ae4e39b53a923a37599cc27a781`](https://github.com/firatdem/Orenclocks/commit/9620139821035ae4e39b53a923a37599cc27a781). Operators should read the [upgrade and rollback guide](docs/deployment.md#upgrade-and-rollback).
