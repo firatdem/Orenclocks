@@ -28,11 +28,12 @@ def create_app(config=None):
         board,
         clock,
         exports,
+        job_admin,
         management,
         phases,
     )
 
-    for module in (actions, audit, auth, board, clock, exports, management, phases):
+    for module in (actions, audit, auth, board, clock, exports, job_admin, management, phases):
         app.register_blueprint(module.bp)
 
     observability.init_app(app)
@@ -91,6 +92,8 @@ def create_app(config=None):
     @app.get("/audit")
     @app.get("/board")
     @app.get("/reports")
+    @app.get("/jobs")
+    @app.get("/team")
     @app.get("/setup")
     @app.get("/")
     def index():

@@ -47,7 +47,7 @@ def users(actor):
 @bp.post("/api/admin/users")
 @require("admin")
 def create_user(actor):
-    data = body(("username", "display_name", "role", "password"))
+    data = body(("username", "display_name", "role", "password"), ("email",))
     changes = management.user_fields(data)
     # The receipt service fingerprints the request, never the salted password hash.
     return execute(
@@ -61,7 +61,7 @@ def create_user(actor):
 @bp.patch("/api/admin/users/<int:user_id>")
 @require("admin")
 def update_user(actor, user_id):
-    data = _patch("display_name", "role", "active", "password")
+    data = _patch("display_name", "role", "active", "password", "email")
     if user_id == actor["id"] and "password" in data:
         raise Problem(403, "self_password_reset", "Use Change password to update your own password.")
     changes = management.user_fields(data)
@@ -83,23 +83,25 @@ def list_catalog(actor, kind):
 @bp.post("/api/admin/<any(jobs,phases):kind>")
 @require("admin")
 def create_item(actor, kind):
-    data = body(("name",))
+    data = body(("name",), management.METADATA[kind])
     name = management.text(data["name"])
+    fields = management.item_metadata(kind, data)
     return execute(
         actor,
         f"{kind}.create",
         data,
-        lambda conn: management.create_item(conn, actor, kind, name),
+        lambda conn: management.create_item(conn, actor, kind, name, fields),
     )
 
 
 @bp.patch("/api/admin/<any(jobs,phases):kind>/<int:item_id>")
 @require("admin")
 def update_item(actor, kind, item_id):
-    data = _patch("name", "active")
-    changes = data.copy()
+    data = _patch("name", "active", *management.METADATA[kind])
+    changes = management.item_metadata(kind, data)
     if "active" in data:
         management.check_active(data["active"])
+        changes["active"] = data["active"]
     if "name" in data:
         changes["name"] = management.text(data["name"])
     payload = {"id": positive_id(item_id), **data}
@@ -132,7 +134,7 @@ def set_job_phase(actor):
     )
 
 
-def optional_id(name="worker_id"):
+def optional_id(name):
     values = request.args.getlist(name)
     if not values:
         return None
@@ -142,27 +144,43 @@ def optional_id(name="worker_id"):
 
 
 def report_parameters(*, paging=False):
-    # A misspelled or malformed worker filter should never export the whole crew.
-    allowed = {"start", "end", "worker_id"}
+    # A misspelled or malformed filter should never broaden an export.
+    ids = ["worker_id", "job_id", "phase_id"]
     if paging:
-        allowed.add("before")
-    if request.args.keys() - allowed:
+        ids.append("before")
+    if request.args.keys() - {"start", "end", *ids}:
         raise Problem(400, "invalid_query", "Unsupported report filter.")
     if any(len(request.args.getlist(key)) != 1 for key in ("start", "end")):
         raise Problem(400, "invalid_period", "Supply one start date and one end date.")
-    return request.args["start"], request.args["end"], optional_id()
+    return {
+        "start": request.args["start"],
+        "end": request.args["end"],
+        **{key: optional_id(key) for key in ids},
+    }
 
 
 @bp.get("/api/reports")
 @require("admin", "manager")
 def report(actor):
-    return management.review(actor, *report_parameters(), include_entries=False)
+    return management.review(actor, **report_parameters(), include_entries=False)
 
 
 @bp.get("/api/management/entries")
 @require("admin", "manager")
 def entries(actor):
-    return management.review(actor, *report_parameters(paging=True), before=optional_id("before"))
+    return management.review(actor, **report_parameters(paging=True))
+
+
+@bp.get("/api/management/attendance")
+@require("admin", "manager")
+def attendance(actor):
+    result = management.attendance(actor, **report_parameters())
+    for row in result["rows"]:
+        row["day"] = row["day"].isoformat()
+        row["first_in"] = row["first_in"].isoformat()
+        if row["last_out"] is not None:
+            row["last_out"] = row["last_out"].isoformat()
+    return result
 
 
 _TIME_OPTIONS = ("timezone", "started_fold", "ended_fold")

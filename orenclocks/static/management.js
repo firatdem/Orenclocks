@@ -1,6 +1,9 @@
+import { jobDirectory } from "./jobs.js";
+import { dailyAttendance } from "./attendance.js";
+import { teamDirectory } from "./team.js";
 import { crewBoard } from "./crew.js";
 import { historyViewer } from "./history.js";
-import { byId as $, button, element, entryRow, jobPicker, options, workerLabel, workerOptions } from "./ui.js";
+import { byId as $, element, entryRow, jobPicker, options, workerLabel, workerOptions } from "./ui.js";
 
 const values = form => Object.fromEntries(new FormData(form));
 
@@ -9,54 +12,6 @@ function onSubmit(id, fn) {
     event.preventDefault();
     fn(values(event.target));
   };
-}
-
-function item(label, control) {
-  const li = element("li", undefined, "row");
-  li.append(element("span", label));
-  if (control) li.append(control);
-  return li;
-}
-
-function invitationButton(username) {
-  const copy = button("Copy invitation", async () => {
-    // Keep form values and the current page's path, query and fragment out of the invitation.
-    const message = [
-      "Welcome to the team!",
-      "Time clock: " + location.origin + "/",
-      "Username: " + username,
-      "",
-      "I'll share your temporary password separately. Change it at first sign-in, then sign back in."
-    ].join("\n");
-    const users = $("users");
-    users.querySelector(".invitation")?.remove();
-    const result = element("div", undefined, "invitation subtle");
-    result.setAttribute("role", "status");
-    copy.closest("li").append(result);
-
-    // Only one clipboard write can be pending for the team list at a time.
-    const buttons = users.querySelectorAll(".copy-invitation");
-    for (const control of buttons) control.disabled = true;
-    try {
-      await navigator.clipboard.writeText(message);
-      result.textContent = "Invitation copied for " + username + ". Share the temporary password separately.";
-    } catch {
-      if (!result.isConnected || $("setup").hidden) return;
-      const field = element("textarea");
-      field.readOnly = true;
-      field.rows = 8;
-      field.setAttribute("aria-label", "Invitation for " + username);
-      field.value = message;
-      result.append("Automatic copy failed. Copy this invitation manually for " + username + ".", field);
-      field.focus();
-      field.select();
-    } finally {
-      for (const control of buttons) control.disabled = false;
-    }
-  });
-  copy.classList.add("copy-invitation");
-  copy.setAttribute("aria-description", "For " + username);
-  return copy;
 }
 
 // Advance a calendar label independently of either the device or organization
@@ -79,32 +34,51 @@ function totals(rows) {
     body.append(tr);
   }
   if (!rows.length) {
-    const td = element("td", "No completed entries for these dates.");
+    const td = element("td", "No completed entries match these filters.");
     td.colSpan = 5;
     body.insertRow().append(td);
   }
 }
 
-export function management({ get, write, reload, run }) {
+export function management({ get, request, write, reload, run, navigate }) {
+  const reportIds = ["worker_id", "job_id", "phase_id"];
+
+  function setReportFilters(filters) {
+    const fields = $("period").elements;
+    for (const name of reportIds) {
+      const select = fields[name];
+      const id = filters[name];
+      select.value = id ?? "";
+      // A shortcut can arrive before the report has loaded its choices. Keep the
+      // requested ID in the form for the first read, even if that read fails.
+      if (id && !select.value) options(select, [{ id, name: "#" + id }], "All", id);
+    }
+  }
+
   async function filters(form, timezone) {
     const { start, end } = form.elements;
     if (!start.value || !end.value) {
       const { server_time } = await get("status");
       const today = new Date(server_time).toLocaleDateString("sv-SE", { timeZone: timezone });
-      start.value = today.slice(0, 8) + "01";
-      end.value = nextDate(today);
+      start.value ||= today.slice(0, 8) + "01";
+      end.value ||= nextDate(today);
     }
     const bounds = values(form);
-    if (!bounds.worker_id) delete bounds.worker_id;
+    for (const name of reportIds) if (!bounds[name]) delete bounds[name];
     return bounds;
   }
 
   const viewer = historyViewer({ get, run, filters });
+  const attendance = dailyAttendance({ get, run, onZoneChange });
+  function onZoneChange() {
+    clearResults("reports");
+    $("bounds").textContent = "The organization time zone changed. Refresh to run the report again.";
+  }
   onSubmit("audit-period", reload);
   onSubmit("period", reload);
   $("period").oninput = () => {
-    $("report-pages").hidden = true;
-    $("download").hidden = $("missed").hidden = $("itemized").hidden = true;
+    clearResults("reports");
+    $("bounds").textContent = "Run report to see the new selection.";
   };
   let settings;
   const zone = $("organization").elements.timezone;
@@ -128,20 +102,28 @@ export function management({ get, write, reload, run }) {
     if (Object.keys(changes).length)
       write("Organization", "admin/organization", { ...changes, expected }, "PATCH");
   });
-  onSubmit("job", data => write("Job", "admin/jobs", data));
-  onSubmit("phase", data => write("Phase", "admin/phases", data));
-  onSubmit("user", data => {
-    $("user").elements.password.value = "";
-    write("Account", "admin/users", data);
-  });
-  onSubmit("allow", data => {
-    if (data.job_id && data.phase_id) write("Allowed phase", "admin/job-phases",
-      { job_id: Number(data.job_id), phase_id: Number(data.phase_id), active: true }, "PUT");
-  });
+  function openReport(filters, day) {
+    if (day) {
+      $("period").elements.start.value = day;
+      $("period").elements.end.value = nextDate(day);
+    }
+    setReportFilters(filters);
+    navigate("reports");
+  }
+  function openHistory(id) {
+    viewer.forWorker(id);
+    navigate("audit");
+  }
+  const board = crewBoard({ get, write, run, onSubmit, openReport });
+  const team = teamDirectory({ get, write, onSubmit, openReport, openHistory });
+  const jobs = jobDirectory({ get, request, write, run, openReport, openCrew(job) {
+    board.selectJob(job);
+    navigate("board");
+  } });
+  $("go-jobs").onclick = () => navigate("jobs");
+  $("go-team").onclick = () => navigate("team");
 
-  const board = crewBoard({ get, write, run, onSubmit });
-
-  function entryForm(jobs, timezone, { date = "", entry = null, crew = [], selected }) {
+  function entryForm(jobs, timezone, { date = "", entry = null, crew = [], selected = {} }) {
     const dialog = $("edit");
     const form = $("correction");
     const fields = form.elements;
@@ -162,8 +144,10 @@ export function management({ get, write, reload, run }) {
     $("close").onclick = () => dialog.close();
     if (missed) {
       const workers = crew.map(person => ({ id: person.worker_id, name: "#" + person.worker_id + " · " + person.worker_name }));
-      options(fields.worker_id, workers, "Choose a worker", selected);
-      jobPicker(form, jobs);
+      options(fields.worker_id, workers, "Choose a worker", selected.worker_id);
+      const job = jobs.find(item => item.id === Number(selected.job_id));
+      const phase = job?.phases.find(item => item.id === Number(selected.phase_id));
+      jobPicker(form, jobs, job?.id, phase?.id);
     } else {
       jobPicker(form, withOriginalPair(jobs, entry), entry.job_id, entry.phase_id);
       $("void").onclick = () => {
@@ -266,20 +250,33 @@ export function management({ get, write, reload, run }) {
     const bounds = await filters($("period"), user.timezone);
     const query = "?" + new URLSearchParams(bounds);
     const before = cursors.length ? "&before=" + cursors.at(-1) : "";
-    const [{ rows, entries, timezone, as_of, workers, summary, next_before }, { jobs }] = await Promise.all([
+    const [report, { jobs }] = await Promise.all([
       get("management/entries" + query + before), get("catalog")
     ]);
-    if (timezone !== user.timezone) {
-      clearResults("reports");
-      $("bounds").textContent = "The organization time zone changed. Refresh to run the report again.";
-      return;
-    }
-    workerOptions($("period").elements.worker_id, workers, bounds.worker_id);
+    const { rows, entries, timezone, as_of, workers, summary, next_before } = report;
+    if (timezone !== user.timezone) return onZoneChange();
+    const fields = $("period").elements;
+    workerOptions(fields.worker_id, workers, bounds.worker_id);
     const { worker, total_hours, entry_count, distinct_workers, open_count } = summary;
+    const scope = [worker ? workerLabel(worker) : "All crew"];
+    // Report filters include archived work. Entry creation uses the active catalog.
+    for (const kind of ["job", "phase"]) {
+      const name = kind + "_id";
+      const choices = (report[kind + "s"] ?? []).map(row => ({
+        id: row.id, name: row.name + (row.active === false ? " · Inactive" : "")
+      }));
+      options(fields[name], choices, "All " + kind + "s", bounds[name]);
+      if (bounds[name] && !fields[name].value) {
+        clearResults("reports");
+        $("bounds").textContent = "The selected " + kind + " is unavailable. Choose a filter and run the report again.";
+        return;
+      }
+      if (bounds[name]) scope.push(fields[name].selectedOptions[0].textContent);
+    }
     const who = element("div");
-    who.append(element("h2", worker ? workerLabel(worker) : "All crew"),
+    who.append(element("h2", scope.join(" · ")),
       element("p", [entry_count + " completed", open_count + " open",
-        ...(worker ? [] : [distinct_workers + (distinct_workers === 1 ? " worker" : " workers")])
+        ...(worker ? [] : [distinct_workers + (distinct_workers === 1 ? " worker" : " workers") + " with completed time"])
       ].join(" · "), "subtle"));
     $("report-summary").replaceChildren(who, element("strong", total_hours.toFixed(2) + " h"));
     $("entry-heading").textContent = worker ? "Individual entries" : "Crew entries";
@@ -288,8 +285,9 @@ export function management({ get, write, reload, run }) {
     });
     $("bounds").textContent = bounds.start + " to " + bounds.end + " (exclusive) · Checked " + checked;
     $("download").href = "/api/reports.csv" + query;
-    $("itemized").hidden = !worker;
-    if (worker) $("itemized").href = "/api/reports/entries.csv" + query;
+    attendance.enable(query, timezone);
+    $("itemized").hidden = !worker && !bounds.job_id;
+    if (!$("itemized").hidden) $("itemized").href = "/api/reports/entries.csv" + query;
     else $("itemized").removeAttribute("href");
     $("download").hidden = false;
     const crew = (worker ? [worker] : workers).filter(person => person.active && person.can_audit);
@@ -298,11 +296,11 @@ export function management({ get, write, reload, run }) {
     const today = new Date(as_of).toLocaleDateString("sv-SE", { timeZone: timezone });
     const date = nextDate(bounds.start) === bounds.end ? bounds.start :
       bounds.start <= today && today < bounds.end ? today : "";
-    $("missed").onclick = () => entryForm(jobs, timezone, { date, crew, selected: bounds.worker_id });
+    $("missed").onclick = () => entryForm(jobs, timezone, { date, crew, selected: bounds });
     totals(rows);
     $("crew").replaceChildren(...entries.map(entry =>
       entryRow(entry, timezone, row => entryForm(jobs, timezone, { entry: row }), viewer.timeline)));
-    if (!entries.length) $("crew").append(element("li", "No entries for these dates.", "subtle"));
+    if (!entries.length) $("crew").append(element("li", "No entries match these filters.", "subtle"));
     function turnPage(next) {
       run(async () => {
         try {
@@ -324,77 +322,16 @@ export function management({ get, write, reload, run }) {
     $("next-entries").onclick = () => turnPage([...cursors, next_before]);
   }
 
-  function editUser(account, self) {
-    const dialog = $("edit-user");
-    const form = $("account-settings");
-    form.reset();
-    $("user-heading").textContent = "Edit " + account.username;
-    form.elements.display_name.value = account.display_name;
-    form.elements.role.value = account.role;
-    form.elements.role.disabled = self;
-    form.elements.password.disabled = form.elements.password.parentElement.hidden = self;
-    onSubmit("account-settings", data => {
-      const changes = {};
-      if (data.display_name !== account.display_name) changes.display_name = data.display_name;
-      if (!self && data.role !== account.role) changes.role = data.role;
-      if (data.password) changes.password = data.password;
-      dialog.close();
-      if (Object.keys(changes).length)
-        write("Account", "admin/users/" + account.id, changes, "PATCH");
-    });
-    dialog.onclose = () => form.reset();
-    $("cancel-user").onclick = () => dialog.close();
-    dialog.showModal();
-  }
-
-  async function setup(user) {
-    const [{ jobs }, { phases }, { users }, { job_phases }] = await Promise.all(
-      ["jobs", "phases", "users", "job-phases"].map(kind => get("admin/" + kind)));
-    for (const form of $("setup").querySelectorAll("form")) form.reset();
+  function setup(user) {
     settings = { name: user.organization, timezone: user.timezone };
     $("organization").elements.name.value = user.organization;
     zone.setCustomValidity("");
-    $("organization").elements.timezone.value = user.timezone;
-    $("local-invitation").hidden = location.protocol === "https:" &&
-      !/(^|\.)localhost\.?$|^127(?:\.\d+){3}$|^\[::1\]$/.test(location.hostname);
-    for (const [kind, records] of Object.entries({ jobs, phases, users })) {
-      $(kind).replaceChildren(...records.map(row => {
-        const role = row.role === "manager" ? "Supervisor" : row.role;
-        const name = kind === "users" ? row.display_name + " · #" + row.id + " (" + row.username + ") · " + role : row.name;
-        const self = kind === "users" && user.id === row.id;
-        const action = row.active ? "Disable" : "Enable";
-        const controls = element("div", undefined, "actions");
-        if (kind === "users") {
-          if (row.active && !self) controls.append(invitationButton(row.username));
-          controls.append(button("Edit", () => editUser(row, self)));
-        } else {
-          controls.append(button("Rename", () => {
-            const name = prompt("New name", row.name)?.trim();
-            if (name && name !== row.name)
-              write("Name", "admin/" + kind + "/" + row.id, { name }, "PATCH");
-          }));
-        }
-        if (!self) controls.append(button(action, () => {
-          if (confirm(action + " " + name + "?"))
-            write("Status", "admin/" + kind + "/" + row.id, { active: !row.active }, "PATCH");
-        }));
-        return item(name + (row.active ? "" : " · Inactive"), controls);
-      }));
-    }
-    const fields = $("allow").elements;
-    options(fields.job_id, jobs.filter(row => row.active), "Choose a job");
-    options(fields.phase_id, phases.filter(row => row.active), "Choose a phase");
-    $("allow").querySelector("button").disabled = fields.job_id.disabled || fields.phase_id.disabled;
-    $("pairs").replaceChildren(...job_phases.filter(pair => pair.active).map(pair => {
-      const job = jobs.find(row => row.id === pair.job_id);
-      const phase = phases.find(row => row.id === pair.phase_id);
-      return item(job.name + " · " + phase.name + (job.active && phase.active ? "" : " · Inactive"),
-        button("Remove", () => write("Phase permission", "admin/job-phases",
-          { job_id: job.id, phase_id: phase.id, active: false }, "PUT")));
-    }));
+    zone.value = user.timezone;
   }
+
   function clearResults(page) {
     if (page === "audit") return viewer.clear();
+    attendance.clear();
     for (const id of ["crew", "totals", "bounds", "report-summary"]) $(id).replaceChildren();
     for (const id of ["download", "itemized"]) {
       $(id).hidden = true;
@@ -410,8 +347,11 @@ export function management({ get, write, reload, run }) {
   function reset() {
     settings = null;
     board.reset();
+    jobs.reset();
+    team.reset();
     viewer.clear();
     clearResults("reports");
   }
-  return { setup, reports, board, audit: viewer.audit, reset, clearResults };
+  return { setup, reports, board, team: team.load, jobs: jobs.load, audit: viewer.audit,
+    reset, clearResults, canLeave: jobs.canLeave };
 }

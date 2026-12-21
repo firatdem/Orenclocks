@@ -4,7 +4,7 @@ Run these commands on the chosen host from a trusted checkout. This path uses Py
 
 For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
 
-For `v0.4.0-rc.3`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.3^{commit}'` with [`8eb65c5e9c4e66e34ba1d539327aaaadc007d743`](revisions/v0.4.0-rc.3.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
+For `v0.4.0-rc.4`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.4^{commit}'` with [`9db37a28fdb06b55783d446ff6dc741728e00852`](revisions/v0.4.0-rc.4.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
 
 ## Inspect before changing anything
 
@@ -70,9 +70,9 @@ python ops/clock.py verify
 
 ## Passwords and shared devices
 
-For [crew onboarding](../README.md#invite-a-team-member), open **Setup → Team** on the crew's HTTPS site. **Copy invitation** uses the current site's sign-in address and the selected username. The admin sends the message through their own service and shares the temporary password separately. A loopback link only works on the installation computer.
+For [crew onboarding](../README.md#invite-a-team-member), open **Team → Add a team member**. Use the crew's HTTPS site. **Copy invitation** uses the current site's sign-in address and the selected username. The admin sends the message through their own service and shares the temporary password separately. A loopback link only works on the installation computer.
 
-The first administrator chooses a personal password in `create-admin` and can use the clock immediately. For accounts created in **Setup**, give each person a unique temporary password privately. Administrative resets, including the host command `python ops/clock.py reset-password`, revoke the affected account’s sessions and set a temporary password. Run that command only in a private interactive terminal.
+The first administrator chooses a personal password in `create-admin` and can use the clock immediately. For accounts created in the browser, give each person a unique temporary password privately. Administrative resets, including the host command `python ops/clock.py reset-password`, revoke the affected account’s sessions and set a temporary password. Run that command only in a private interactive terminal.
 
 At the next sign-in, the person enters the temporary password as the current password and chooses a different personal password of 12–128 characters. They must finish this step before using the clock, reports or administration. To change a personal password later, including the owner’s, open **Time clock → Change password**. A successful change signs the person out on every device. Sign in again with the new password. Keep credentials out of logs, tickets and agent conversations.
 
@@ -103,7 +103,7 @@ Before accepting real records, test the intended HTTPS domain on a physical iPho
 | `python ops/clock.py test` | Test summary against a new PostgreSQL project with temporary storage and no installed database connection |
 | `python ops/clock.py verify` | One running app in this Compose project, the configured loopback binding, current schema, an active organization administrator and HTTP 200 with the expected JSON status for `/health/live` and `/health/ready` |
 | Phone or browser on a disposable installation | Create a fictional worker, job and phases. Replace the worker’s temporary password, sign in again, clock in, switch phase and clock out. Confirm both phase totals and entry history as an administrator |
-| Invitation on the disposable installation | In **Setup → Team**, use **Copy invitation** for the fictional worker. Check the sign-in URL and username privately. Confirm the temporary password is absent. If copying is blocked, check the selectable text. Do not send the invitation |
+| Invitation on the disposable installation | In **Team**, use **Copy invitation** for the fictional worker. Check the sign-in URL and username privately. Confirm the temporary password is absent. If copying is blocked, check the selectable text. Do not send the invitation |
 | Shared-device trial with fictional data | Check idle lock, reauthentication and sign-out. Interrupt connectivity during sign-out. Confirm that private views stay hidden on reload, then reconnect and confirm server sign-out |
 | `python ops/clock.py stop` then `python ops/clock.py up` and `verify` | Existing records and status remain after restart. Schedule downtime first |
 | Backup and isolated restore below | Archive validated against a fresh database, expected row counts and schema |
@@ -130,7 +130,7 @@ Only restore trusted dumps. A database archive can execute SQL. The isolated tes
 
 ### Restore an installation
 
-The current `restore-test` rehearses pending migrations inside its disposable project, including upgrades from schemas 003, 004 and 005. A real `restore-new` requires the explicit migration step before startup when the archive is older. Both commands clear sessions and rotate the recovery identifier if the archive has migration 004. On earlier schemas migration 004 creates it. Never copy an old generation into a recovered system. If you use an external snapshot restore, keep ingress closed, invalidate sessions and rotate the singleton generation before allowing writes.
+The current `restore-test` rehearses pending migrations inside its disposable project, including upgrades from schemas 003 through 006. A real `restore-new` requires the explicit migration step before startup when the archive is older. Both commands clear sessions and rotate the recovery identifier if the archive has migration 004. On earlier schemas migration 004 creates it. Never copy an old generation into a recovered system. If you use an external snapshot restore, keep ingress closed, invalidate sessions and rotate the singleton generation before allowing writes.
 
 An authorized personal punch retry can replay a surviving receipt. A stale punch with no surviving receipt returns 409 `generation_changed` even if the database reused the same entry ID. Never replace the original generation with the new one. For assisted or setup changes, **Check and cancel if missing** checks the restored records without sending the form again. A missing receipt could mean the change happened after the backup. Compare the worker’s actual entries and any records on the preserved source before making a new change.
 
@@ -154,9 +154,17 @@ If the original signing key is unavailable, stop and review pending actions with
 
 ## Upgrade and rollback
 
+**Migration 007 and the admin directories (v0.4.0-rc.4)**
+
+The previous candidate uses schema 006. [Migration 007](../migrations/007_admin_directory.sql) adds optional job numbers, site addresses, phase codes and contact emails. Existing rows start with these fields empty. Reserve a maintenance window for table locks and index creation. Treat backups as sensitive, including the new contact and site information.
+
+Follow [Run the upgrade](#run-the-upgrade) below. Verify the pre-upgrade backup first, preserve the config and project ID, and run the explicit migration before starting the new app. Skip initialization and first-admin creation on upgrades. Reload open browsers. Check Jobs, Team, open shifts and representative report totals against the pre-upgrade records.
+
+The schema 006 app rejects the newer migration ledger. For rollback, keep the upgraded volume intact and restore the verified pre-upgrade backup with the matching older checkout in a separate empty project. Reconcile later punches, corrections and account or job changes before switching back.
+
 **Migration 006 and v0.4 clients**
 
-- Review unconfirmed requests before the maintenance window. Close open forms and ask everyone to reload after the upgrade. Migration 006 invalidates all earlier sessions. It preserves existing passwords, account roles and time entries, including open shifts. Existing users keep their personal passwords. New accounts created in Setup and subsequent resets use the [temporary password flow](#passwords-and-shared-devices).
+- Review unconfirmed requests before the maintenance window. Close open forms and ask everyone to reload after the upgrade. Migration 006 invalidates all earlier sessions. It preserves existing passwords, account roles and time entries, including open shifts. Existing users keep their personal passwords. New accounts created in Team and subsequent resets use the [temporary password flow](#passwords-and-shared-devices).
 - Rehearse the pre-upgrade archive with `restore-test` from the candidate checkout. Keep the current installation on its original project and volume. Check the six generated configuration settings with `config-check` before migration. Resolve any validation failure against the protected original.
 - After the upgrade, confirm that an old session cannot access crew records, sign in again and compare current shifts and totals. On a disposable installation, test temporary password replacement, personal password changes and idle lock. API clients must handle `password_change_required` and reauthenticate after expiry or password changes.
 - The v0.3 app requires schema 005. For rollback after 006, preserve the upgraded volume and recover the verified **pre-upgrade** archive using the v0.3 checkout in a fresh project. Reconcile later time entries, password changes, permissions and outstanding requests before reopening access. Never remove migration rows or reuse the upgraded volume with the older app.
@@ -172,7 +180,7 @@ The v0.2 app requires schema 004 and will reject schema 005. If rollback is need
 - Review outstanding retries with the crew before the upgrade. Close open forms. Update all clients and reload old tabs after the upgrade. An older tab may still omit the new recovery header and correction precondition. The server refuses an unknown action without the generation it was created under.
 - Custom clients need the [updated API contract](specification.md#retries-and-failure-behavior). Preserve `X-Orenclocks-Generation` alongside the original idempotency key. Send the exact expected end, including null, when correcting or voiding. Supervisors now adjust only worker accounts.
 - The old app expects schema 003. For a rollback to that revision, keep the upgraded volume intact. Recover the pre-upgrade archive in an empty installation with the previous version and reconcile later activity before switching back. Reconcile pending browser requests separately because previous versions lack recovery generation checks.
-- Verify that the organization uses a portable zone such as `America/New_York` or `UTC`. If a browser cannot display an older setting, the personal clock labels its UTC fallback. An administrator can still change the zone in Setup. Reports, Crew and History require a supported zone.
+- Verify that the organization uses a portable zone such as `America/New_York` or `UTC`. If a browser cannot display an older setting, the personal clock labels its UTC fallback. An administrator can still change the zone in Settings. Reports, Crew and History require a supported zone.
 
 **Before migration 003**, review existing Manager accounts. They will appear as Supervisor and gain permission to add phases to existing jobs and clock workers in and out. Job creation stays with administrators.
 

@@ -7,7 +7,8 @@ import { dial } from "./dial.js";
 let session, currentEntry, clockTimer, displayZone;
 let page = "clock";
 let busy = false;
-const admin = management({ get, write, reload, run });
+const admin = management({ get, request, write, reload, run, navigate });
+const adminOnly = new Set(["jobs", "team", "setup"]);
 const security = sessionControls({
   getSession: () => session, signIn, request, run, notice, announce: announceAuth, reload
 });
@@ -42,7 +43,7 @@ class ApiError extends Error {
 const businessConflicts = new Set([
   "already_assigned", "already_clocked_in", "already_voided", "future_entry", "inactive_pair",
   "inactive_worker", "last_admin", "name_taken", "open_shift", "overlap", "self_lockout",
-  "stale_settings", "stale_entry", "timezone_changed", "unchanged_phase", "username_taken"
+  "stale_settings", "stale_job_phases", "stale_entry", "timezone_changed", "unchanged_phase", "username_taken"
 ]);
 const invalidRequests = new Set([
   "ambiguous_time", "empty_update", "invalid_active", "invalid_body", "invalid_display_name",
@@ -60,7 +61,7 @@ function definitiveFailure(status, code, receipt) {
   if (status === 400) return invalidRequests.has(code);
   if (status === 404) return code === "not_found";
   if (status === 410) return code === "expired_key";
-  return status === 422 && ["invalid_id", "invalid_pair", "invalid_username", "invalid_password"].includes(code);
+  return status === 422 && ["invalid_id", "invalid_pair", "invalid_username", "invalid_password", "invalid_email"].includes(code);
 }
 
 async function request(path, method = "GET", body, action, csrf = session?.csrf_token) {
@@ -134,7 +135,7 @@ function signIn() {
   admin.reset();
   for (const selector of document.querySelectorAll("select[name=job_id], select[name=phase_id], select[name=worker_id]"))
     selector.replaceChildren();
-  for (const id of ["entries", "crew", "totals", "users", "jobs", "phases", "pairs", "pending",
+  for (const id of ["entries", "crew", "totals", "users", "pending",
                     "on-clock", "off-clock", "checked", "on-count", "off-count", "bounds",
                     "crew-person", "crew-shift", "current-job", "current-phase", "started",
                     "edit-job", "edit-zone", "correction-error", "user-heading", "person", "org", "zone"]) {
@@ -178,7 +179,7 @@ function showPending() {
   });
 }
 
-async function submit(action, original, onInvalid) {
+async function submit(action, original, onInvalid, onSaved) {
   const scope = authScope.signal;
   const storageKey = storagePrefix(session) + action.key;
   const body = { ...action.payload };
@@ -186,6 +187,7 @@ async function submit(action, original, onInvalid) {
   try {
     const result = await request(action.path, action.method, body, action);
     localStorage.removeItem(storageKey);
+    if (onSaved && !scope.aborted) onSaved(result.data);
     notice(result.replay ? "Original response · " + action.label + " was already recorded."
                           : action.label + " saved.");
   } catch (error) {
@@ -214,7 +216,7 @@ async function submit(action, original, onInvalid) {
   }
 }
 
-function write(label, path, payload, method = "POST", onInvalid) {
+function write(label, path, payload, method = "POST", onInvalid, onSaved) {
   return run(async () => {
     if (!session || !uuid.test(session.generation)) {
       notice("Refresh the page before submitting. Nothing was sent.", true);
@@ -239,7 +241,7 @@ function write(label, path, payload, method = "POST", onInvalid) {
       notice("Could not save this request in browser storage. Nothing was sent.", true);
       return;
     }
-    await submit(action, payload[secret], onInvalid);
+    await submit(action, payload[secret], onInvalid, onSaved);
   });
 }
 
@@ -316,7 +318,7 @@ async function loadPage(expected = session) {
     const isAdmin = user.role === "admin";
     const canReview = isAdmin || user.role === "manager";
     page = requestedPage();
-    if ((page === "setup" && !isAdmin) || (page !== "clock" && !canReview)) {
+    if ((adminOnly.has(page) && !isAdmin) || (page !== "clock" && !canReview)) {
       page = "clock";
       history.replaceState(null, "", "/");
     }
@@ -332,7 +334,7 @@ async function loadPage(expected = session) {
     $("tabs").hidden = !canReview;
     for (const tab of $("tabs").children) {
       const name = tab.dataset.page;
-      tab.hidden = name === "setup" ? !isAdmin : name !== "clock" && !canReview;
+      tab.hidden = adminOnly.has(name) ? !isAdmin : name !== "clock" && !canReview;
       tab.removeAttribute("aria-current");
       if (name === page) {
         tab.setAttribute("aria-current", "page");
@@ -344,7 +346,7 @@ async function loadPage(expected = session) {
     // Keep personal punches and admin recovery available on older installs.
     // Never silently display or edit a local report in the fallback zone.
     if (!supported) {
-      const help = isAdmin ? "Choose another time zone in Setup." : "Ask an administrator to update the zone.";
+      const help = isAdmin ? "Choose another time zone in Settings." : "Ask an administrator to update the zone.";
       notice("This browser cannot display " + user.timezone + ". The personal clock uses UTC. " + help, true);
       if (["reports", "board", "audit"].includes(page)) return;
     }
@@ -401,16 +403,25 @@ $("login").onsubmit = event => {
     await loadPage(result.data);
   });
 };
-$("refresh").onclick = reload;
+function navigate(name) {
+  const tab = tabs.find(item => item.dataset.page === name);
+  if (!tab || tab.hidden) return;
+  if (location.pathname !== tab.pathname) history.pushState(null, "", tab.pathname);
+  reload();
+}
+$("refresh").onclick = () => { if (admin.canLeave()) reload(); };
 for (const tab of tabs) {
   tab.onclick = event => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (location.pathname !== tab.pathname) history.pushState(null, "", tab.pathname);
-    reload();
+    if (admin.canLeave()) navigate(tab.dataset.page);
   };
 }
 window.addEventListener("popstate", () => {
+  if (!busy && !admin.canLeave()) {
+    history.pushState(null, "", "/jobs");
+    return;
+  }
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   if (busy) navigationQueued = true;
   else reload();

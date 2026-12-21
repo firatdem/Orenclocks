@@ -1,0 +1,81 @@
+/* Keep the seven admin links reachable without hiding them behind a menu. */
+#tabs { gap: clamp(.85rem, 1.6vw, 1.5rem); }
+.bar { flex-wrap: wrap; }
+@media (max-width: 72rem) {
+  .bar:has(#tabs:not([hidden])) { padding-top: .7rem; padding-bottom: 0; gap: .35rem; }
+  #tabs { order: 3; width: 100%; justify-content: space-between; }
+}
+@media (max-width: 39rem) {
+  #tabs { gap: 0; }
+  #tabs:has([data-page=jobs]:not([hidden])) { display: grid; grid-template-columns: repeat(4, auto); }
+  #tabs a { text-align: center; padding: .85rem .28rem; }
+}
+
+#jobs { gap: 1.4rem; }
+.catalog-tabs, .catalog-actions, .catalog-summary, .linked-jobs { display: flex; flex-wrap: wrap; align-items: center; }
+.catalog-tabs { border: 1.5px solid var(--ink); }
+.catalog-tabs button { padding: .45rem .94rem; }
+.catalog-tabs [aria-pressed=true] { background: var(--blue); color: var(--face); }
+.catalog-layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(1.7rem, 4vw, 3rem); align-items: start; }
+.list-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8.7rem, 38%); gap: .7rem; padding-top: 1rem; }
+#catalog-count, #catalog-list small, .phase-choices small { font: 500 .78rem/1.4 var(--mono); }
+#clear-catalog { padding-inline: .25rem; }
+#catalog-list { max-height: 62vh; overflow-y: auto; }
+#catalog-list li { border-top: 1px solid var(--rule); }
+#catalog-list button { color: var(--ink); font: inherit; width: 100%; display: flex; justify-content: space-between;
+  text-align: left; padding: .9rem .85rem; gap: 1rem; }
+#catalog-list button:hover, .phase-choices label:hover { background: var(--face); text-decoration: none; }
+#catalog-list button[aria-pressed=true] { background: var(--blue); color: var(--face); }
+#catalog-list button:focus-visible { outline-offset: -4px; outline-color: var(--yellow); }
+#catalog-list button > small { flex: 0 0 auto; }
+#catalog-list strong, #catalog-list small { display: block; }
+#catalog-list .needs-action, .phase-panel .needs-action { color: #8b301e; font-weight: 600; }
+#catalog-list [aria-pressed=true] .needs-action { color: var(--yellow); }
+#catalog-detail { gap: .85rem; overflow-wrap: anywhere; }
+#catalog-detail h2 { font-size: clamp(2rem, 3vw, 2.7rem); }
+#catalog-detail h3 { margin: 0; font-size: 1.4rem; }
+#catalog-detail .eyebrow { color: var(--blue); margin: 0 0 .5rem; }
+#catalog-detail h2 + p { margin-top: .45rem; }
+.catalog-actions { margin: -.5rem 0 -.35rem; }
+.catalog-actions button:first-child, .linked-jobs button { padding-left: 0; }
+.linked-jobs button { max-width: 100%; text-align: left; }
+.catalog-summary { padding: .35rem .85rem; background: var(--face); border-left: 4px solid var(--yellow); }
+.catalog-summary strong { margin-right: auto; }
+.working-list { font-size: 1.04rem; color: var(--muted); }
+.phase-panel { border-top: 2px solid var(--ink); margin-top: .5rem; padding-top: .65rem; }
+.phase-panel > p { margin-bottom: .7rem; }
+.phase-choices { margin: .7rem 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.2rem; }
+.phase-choices label { display: flex; align-items: center; gap: .7rem; min-height: 3.1rem;
+  border-top: 1px solid var(--rule); cursor: pointer; padding: .5rem .15rem; }
+.phase-choices small { margin-left: auto; color: var(--muted); }
+.phase-choices input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; padding: 0;
+  flex: none; accent-color: var(--blue); cursor: pointer; }
+#item-dialog { overflow-wrap: anywhere; }
+#import-file { width: 100%; min-width: 0; padding-inline: .5rem; }
+#import-rows { max-height: 31vh; overflow-y: auto; margin: 0; padding-left: 2rem; overflow-wrap: anywhere; }
+#import-rows li { padding-block: .3rem; border-top: 1px solid var(--rule); }
+#import-message:empty { display: none; }
+#import-form label { min-width: 0; }
+.settings-links button { justify-self: start; }
+@media (max-width: 48rem) {
+  .catalog-layout { grid-template-columns: minmax(0, 1fr); }
+  #catalog-list { max-height: 30vh; }
+  #catalog-detail { scroll-margin-top: 1rem; }
+}
+@media (max-width: 31rem) {
+  .catalog-head { flex-wrap: wrap; gap: .5rem; }
+  .catalog-head .line { width: 100%; }
+  .catalog-tabs { width: 100%; }
+  .catalog-tabs button { flex: 1; }
+  .catalog-tabs button, #new-item, .phase-panel button { padding-inline: .5rem; font-size: .77rem; }
+  .list-filters { gap: .5rem; }
+  .list-filters select { padding-inline: .4rem; }
+  #catalog-list button { gap: .5rem; padding-inline: .5rem; }
+  #catalog-list button > small { max-width: 44%; text-align: right; }
+  .phase-choices { grid-template-columns: 1fr; }
+  .catalog-summary strong { flex-basis: 100%; padding: .65rem .55rem 0; }
+}
+@media (max-width: 26rem) {
+  .list-filters { grid-template-columns: minmax(0, 1fr); }
+}

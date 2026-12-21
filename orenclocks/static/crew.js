@@ -1,6 +1,6 @@
 import { byId as $, button, element, jobPicker, options, workerLabel } from "./ui.js";
 
-export function crewBoard({ get, write, run, onSubmit }) {
+export function crewBoard({ get, write, run, onSubmit, openReport }) {
   const staffed = new Map();
   const working = [];
   let selected = null;
@@ -103,6 +103,11 @@ export function crewBoard({ get, write, run, onSubmit }) {
 
   function showWorking() {
     const visible = selected ? working.filter(item => item.job === selected.id) : working;
+    $("crew-report").hidden = !selected;
+    const long = visible.filter(item => item.long).length;
+    $("crew-review").hidden = !long;
+    $("crew-review").textContent = long ? "Review · " + long + (long === 1 ? " shift" : " shifts") +
+      " open for at least 12 hours. Confirm the time before making corrections." : "";
     $("on-clock").replaceChildren(...visible.map(item => item.row));
     $("on-count").textContent = visible.length;
     $("on-title").textContent = selected ? "On the clock · " + selected.name : "On the clock";
@@ -166,6 +171,7 @@ export function crewBoard({ get, write, run, onSubmit }) {
   $("find-job").onclick = () => crewDialog("management/phase-options", findJob);
   $("close-finder").onclick = () => $("job-finder").close();
   $("all-jobs").onclick = () => filter(null);
+  $("crew-report").onclick = () => { if (selected) openReport({ job_id: selected.id }); };
 
   function clearFinder() {
     $("job-results").replaceChildren();
@@ -206,19 +212,33 @@ export function crewBoard({ get, write, run, onSubmit }) {
         element("p", worker.job_name + " · " + worker.phase_name),
         element("p", "Since " + format.format(start), "subtle"));
       const meta = element("div", duration, "meta");
+      const long = minutes >= 12 * 60;
+      if (long) details.append(button("Review hours", () => {
+        const day = start.toLocaleDateString("sv-SE", { timeZone: timezone });
+        openReport({ worker_id: worker.worker_id }, day);
+      }));
       if (control) meta.append(control);
       row.append(details, meta);
-      working.push({ job: id, row });
+      working.push({ job: id, row, long });
     }
     if (!off_clock) $("off-clock").append(element("li", "Everyone is clocked in.", "subtle"));
     $("crew-summary").textContent = on_clock + " on · " + off_clock + " off · " +
       staffed.size + (staffed.size === 1 ? " job staffed" : " jobs staffed");
     const busiest = [...staffed.values()].sort(byStaffing).slice(0, 4);
     $("quick-jobs").replaceChildren(...busiest.map(jobButton));
-    selected = staffed.get(selected?.id) ?? selected;
+    if (selected && !staffed.has(selected.id)) {
+      // An empty job can have changed name since the user last opened the finder.
+      const { jobs } = await get("management/phase-options");
+      selected = jobs.find(job => job.id === selected.id) ?? selected;
+    } else selected = staffed.get(selected?.id) ?? null;
     showWorking();
   }
 
+  board.selectJob = job => {
+    selected = { id: job.id, name: job.name };
+    $("off-crew").open = false;
+    $("off-hint").hidden = false;
+  };
   board.reset = () => {
     selected = null;
     staffed.clear();
@@ -226,6 +246,7 @@ export function crewBoard({ get, write, run, onSubmit }) {
     clearFinder();
     $("quick-jobs").replaceChildren();
     $("crew-summary").textContent = "";
+    $("crew-review").textContent = "";
     $("on-title").textContent = "On the clock";
     $("off-crew").open = true;
     $("off-hint").hidden = true;

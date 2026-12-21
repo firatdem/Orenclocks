@@ -25,7 +25,8 @@ function description(data, type) {
       (data.phase_name ?? "Phase") + " #" + data.phase_id;
   }
   const role = data.role === "manager" ? "Supervisor" : data.role;
-  return [data.name, data.display_name, role, data.timezone,
+  return [data.job_number, data.code, data.name, data.display_name, role, data.timezone,
+    data.email_changed && "Email changed", data.address_changed && "Address changed",
     type === "user" && data.password_changed && "Password changed"].filter(Boolean).join(" · ");
 }
 
@@ -157,5 +158,10 @@ export function historyViewer({ get, run, filters }) {
     render(result, bounds);
   }
 
-  return { audit, timeline, clear };
+  function forWorker(id) {
+    kind.value = "time";
+    worker.disabled = false;
+    worker.replaceChildren(new Option("#" + id, id));
+  }
+  return { audit, timeline, clear, forWorker };
 }

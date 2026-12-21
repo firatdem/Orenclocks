@@ -21,19 +21,24 @@ def update_organization(conn, org, fields):
 
 def users(conn, org):
     return conn.execute(
-        """SELECT id, username, display_name, role, active
-             FROM users WHERE org_id = %s ORDER BY username""",
+        """SELECT u.id, u.username, u.display_name, u.email, u.role, u.active, u.must_change_password,
+                  EXISTS (SELECT FROM time_entries e
+                          WHERE e.org_id = u.org_id AND e.worker_id = u.id
+                            AND e.ended_at IS NULL AND e.voided_at IS NULL) AS open_shift,
+                  EXISTS (SELECT FROM time_entries e
+                          WHERE e.org_id = u.org_id AND e.worker_id = u.id) AS has_entries
+             FROM users u WHERE u.org_id = %s ORDER BY u.username""",
         (org,),
     ).fetchall()
 
 
 def insert_user(conn, org, fields):
     return conn.execute(
-        """INSERT INTO users (org_id, username, display_name, role, password_hash, must_change_password)
-           VALUES (%(org_id)s, %(username)s, %(display_name)s, %(role)s, %(password_hash)s, true)
+        """INSERT INTO users (org_id, username, display_name, email, role, password_hash, must_change_password)
+           VALUES (%(org_id)s, %(username)s, %(display_name)s, %(email)s, %(role)s, %(password_hash)s, true)
            ON CONFLICT (org_id, username) DO NOTHING
            RETURNING id, username, display_name, role, active""",
-        {**fields, "org_id": org},
+        {"email": None, **fields, "org_id": org},
     ).fetchone()
 
 
@@ -67,53 +72,80 @@ def update_user(conn, org, user_id, fields):
     ).fetchone()
 
 
+def update_email(conn, org, user_id, email):
+    # The caller holds the user lock. Only a changed flag leaves this query,
+    # keeping contact details out of shared user snapshots and receipt bodies.
+    return conn.execute(
+        """UPDATE users SET email = %s
+           WHERE org_id = %s AND id = %s AND email IS DISTINCT FROM %s""",
+        (email, org, user_id, email),
+    ).rowcount == 1
+
+
 def revoke_sessions(conn, org, user_id):
     conn.execute("DELETE FROM sessions WHERE org_id = %s AND user_id = %s", (org, user_id))
 
 
-def _catalog_query(template, kind):
-    if kind not in ("jobs", "phases"):
-        raise ValueError("Expected jobs or phases")
-    return sql.SQL(template).format(sql.Identifier(kind))
+_DETAILS = {"jobs": ("job_number", "site_address"), "phases": ("code",)}
 
 
-def catalog(conn, org, kind):
+def _catalog_query(template, kind, *, details=True):
+    # The table and columns always come from the fixed catalog, never a request.
+    columns = _DETAILS[kind]
+    extra = sql.SQL(", ").join(map(sql.Identifier, columns)) if details else None
+    return sql.SQL(template).format(
+        table=sql.Identifier(kind),
+        details=sql.SQL(", {}").format(extra) if details else sql.SQL(""),
+        values=sql.SQL(", %s" * len(columns)),
+        assignments=sql.SQL("").join(sql.SQL(", {} = %s").format(sql.Identifier(c)) for c in columns),
+    )
+
+
+def catalog(conn, org, kind, *, item_id=None, details=False):
     return conn.execute(
-        _catalog_query("SELECT id, name, active FROM {} WHERE org_id = %s ORDER BY name", kind),
-        (org,),
+        _catalog_query(
+            """SELECT id, name, active{details} FROM {table}
+               WHERE org_id = %s AND (%s::bigint IS NULL OR id = %s) ORDER BY name""",
+            kind, details=details,
+        ),
+        (org, item_id, item_id),
     ).fetchall()
 
 
-def insert_item(conn, org, kind, name):
+def insert_item(conn, org, kind, name, metadata=None):
+    values = [(metadata or {}).get(field) for field in _DETAILS[kind]]
     return conn.execute(
         _catalog_query(
-            """INSERT INTO {} (org_id, name) VALUES (%s, %s)
-               ON CONFLICT (org_id, name) DO NOTHING RETURNING id, name, active""",
+            """INSERT INTO {table} (org_id, name{details}) VALUES (%s, %s{values})
+               ON CONFLICT DO NOTHING RETURNING id, name, active{details}""",
             kind,
         ),
-        (org, name),
+        (org, name, *values),
     ).fetchone()
 
 
 def lock_item(conn, org, kind, item_id):
     return conn.execute(
-        _catalog_query("SELECT id, name, active FROM {} WHERE org_id = %s AND id = %s FOR UPDATE", kind),
+        _catalog_query(
+            "SELECT id, name, active{details} FROM {table} WHERE org_id = %s AND id = %s FOR UPDATE", kind
+        ),
         (org, item_id),
     ).fetchone()
 
 
 def update_item(conn, org, kind, item_id, fields):
+    values = [fields[column] for column in _DETAILS[kind]]
     try:
         return conn.execute(
             _catalog_query(
-                """UPDATE {} SET name = %s, active = %s WHERE org_id = %s AND id = %s
-                   RETURNING id, name, active""",
+                """UPDATE {table} SET name = %s, active = %s{assignments} WHERE org_id = %s AND id = %s
+                   RETURNING id, name, active{details}""",
                 kind,
             ),
-            (fields["name"], fields["active"], org, item_id),
+            (fields["name"], fields["active"], *values, org, item_id),
         ).fetchone()
     except UniqueViolation as exc:
-        if exc.diag.constraint_name != f"{kind}_org_id_name_key":
+        if exc.diag.constraint_name not in (f"{kind}_org_id_name_key", "jobs_number_per_org", "phases_code_per_org"):
             raise
         # The caller rejects the action and rolls back its savepoint.
         return None
@@ -130,7 +162,7 @@ def job_phases(conn, org):
 def lock_pair(conn, org, job_id, phase_id):
     # Lock the job to serialize even two first-time assignments of the same pair.
     return conn.execute(
-        """SELECT j.id FROM jobs j JOIN phases p ON p.org_id = j.org_id
+        """SELECT j.id, j.active AND p.active AS available FROM jobs j JOIN phases p ON p.org_id = j.org_id
            WHERE j.org_id = %s AND j.id = %s AND p.id = %s
            FOR NO KEY UPDATE OF j FOR SHARE OF p""",
         (org, job_id, phase_id),
@@ -180,11 +212,13 @@ def report_workers(conn, org, worker_id=None):
     ).fetchall()
 
 
-# A worker selection narrows every query before grouping, counting or exporting.
+# Use the same filters before grouping, counting, resolving a page cursor or exporting.
 _REPORT_SCOPE = """
     WHERE e.org_id = %(org)s AND e.voided_at IS NULL
       AND e.started_at >= %(start)s AND e.started_at < %(end)s
       AND (%(worker_id)s::bigint IS NULL OR e.worker_id = %(worker_id)s)
+      AND (%(job_id)s::bigint IS NULL OR e.job_id = %(job_id)s)
+      AND (%(phase_id)s::bigint IS NULL OR e.phase_id = %(phase_id)s)
 """
 
 
@@ -216,6 +250,25 @@ def report(conn, org, scope):
            GROUP BY e.job_id, e.phase_id, j.name, p.name
            ORDER BY j.name, p.name LIMIT %(limit)s""",
         {**scope, "org": org},
+    ).fetchall()
+
+
+def attendance(conn, org, scope, timezone):
+    # Keep an overnight entry on its local start day. A switch or break is not
+    # a final departure while another matching entry remains open.
+    return conn.execute(
+        """SELECT (e.started_at AT TIME ZONE %(timezone)s)::date AS day,
+                  e.worker_id, u.display_name AS worker_name, MIN(e.started_at) AS first_in,
+                  CASE WHEN BOOL_AND(e.ended_at IS NOT NULL) THEN MAX(e.ended_at) END AS last_out,
+                  COUNT(*) AS entry_count, COUNT(*) FILTER (WHERE e.ended_at IS NULL) AS open_count,
+                  ROUND(COALESCE(SUM(EXTRACT(EPOCH FROM e.ended_at - e.started_at)), 0) / 3600, 4)
+                      ::double precision AS total_hours
+           FROM time_entries e
+           JOIN users u ON u.org_id = e.org_id AND u.id = e.worker_id"""
+        + _REPORT_SCOPE
+        + """GROUP BY day, e.worker_id, u.display_name
+             ORDER BY day DESC, u.display_name, e.worker_id LIMIT %(limit)s""",
+        {**scope, "org": org, "timezone": timezone},
     ).fetchall()
 
 

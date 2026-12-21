@@ -186,16 +186,17 @@ class OperatorTests(unittest.TestCase):
         migrations = self.root / "migrations"
         migrations.mkdir()
         files = ["001_initial.sql", "002_operator_audit.sql", "003_active_worker.sql",
-                 clock.GENERATION_MIGRATION, "005_audit_history.sql", "006_passwords.sql"]
+                 clock.GENERATION_MIGRATION, "005_audit_history.sql", "006_passwords.sql",
+                 "007_admin_directory.sql"]
         for name in files:
             (migrations / name).touch()
         stack = Mock()
-        for earlier in (3, 4, 5):
+        for earlier in (3, 4, 5, 6):
             stack.sql.return_value = "\n".join(files[:earlier])
             self.assertTrue(clock.has_pending_migrations(stack))
         stack.sql.return_value = "\n".join(files)
         self.assertFalse(clock.has_pending_migrations(stack))
-        for history in ("", files[-1], "\n".join(files + ["007_unknown.sql"])):
+        for history in ("", files[-1], "\n".join(files + ["008_unknown.sql"])):
             stack.sql.return_value = history
             with self.assertRaises(SystemExit):
                 clock.has_pending_migrations(stack)

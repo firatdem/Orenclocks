@@ -1,12 +1,14 @@
 """Live punches on behalf of a crew member and protection against stranded shifts."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from conftest import login, send
+
+from orenclocks.services import clock
 
 IN, OUT = "/api/management/clock-in", "/api/management/clock-out"
 
@@ -27,6 +29,40 @@ def punch(seed):
 
 def close(entry):
     return {"worker_id": entry["worker_id"], "entry_id": entry["id"], "reason": "Crew left together"}
+
+
+def test_import_through_phase_change_archive_and_attendance(app, seed, monkeypatch):
+    admin = signed_in(app, "admin")
+    supervisor = signed_in(app, "manager")
+    worker = signed_in(app, "worker")
+    batch = {"csv": "name,job_number,site_address\nMill Annex,M-10,4 Maple Way"}
+    assert send(admin, "/api/admin/jobs/import", batch).status_code == 201
+    jobs = admin.get("/api/admin/jobs").json["jobs"]
+    job = next(row["id"] for row in jobs if row["job_number"] == "M-10")
+    assert send(supervisor, "/api/admin/jobs/import", batch).status_code == 403
+    for phase in (seed["phase_id"], seed["phase2_id"]):
+        pair = {"job_id": job, "phase_id": phase}
+        assert send(supervisor, "/api/management/job-phases", pair).status_code == 201
+
+    times = iter(datetime(2025, 1, 3, hour, tzinfo=UTC) for hour in (13, 16, 21))
+    monkeypatch.setattr(clock, "instant", lambda conn: next(times))
+    opened = send(worker, "/api/clock-in", {"job_id": job, "phase_id": seed["phase_id"]})
+    switch = {"entry_id": opened.json["entry"]["id"], "job_id": job, "phase_id": seed["phase2_id"]}
+    entry = send(worker, "/api/switch", switch).json["entry"]
+    assert send(admin, f"/api/admin/jobs/{job}", {"active": False}, method="PATCH").status_code == 200
+    user = f"/api/admin/users/{seed['worker_id']}"
+    assert send(admin, user, {"active": False}, method="PATCH").json["error"] == "open_shift"
+    board = supervisor.get("/api/board").json["crew"]
+    assert any(row["entry_id"] == entry["id"] and row["job_id"] == job for row in board)
+    assert send(supervisor, OUT, close(entry)).status_code == 200
+    assert send(admin, user, {"active": False}, method="PATCH").status_code == 200
+    assert worker.get("/api/status").status_code == 401
+
+    query = f"?start=2025-01-03&end=2025-01-04&job_id={job}&worker_id={seed['worker_id']}"
+    report = supervisor.get("/api/management/entries" + query).json
+    assert {r["phase_name"]: r["total_hours"] for r in report["rows"]} == {"Rough-in": 3, "Finishing": 5}
+    day, = supervisor.get("/api/management/attendance" + query).json["rows"]
+    assert (day["entry_count"], day["open_count"], day["total_hours"]) == (2, 0, 8)
 
 
 def race(first, second):

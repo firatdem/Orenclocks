@@ -1,6 +1,6 @@
 # Orenclocks in use
 
-These screenshots show a fictional crew working across four jobs. They were captured in Chrome against a local Docker installation. The phone views use a 390-pixel viewport. Select an image for the full-size capture.
+The shift walkthrough shows a fictional crew working across four jobs on a local Docker installation. The phone views use a 390-pixel viewport. The [admin preview](#admin-preview) uses separate browser fixtures. Select an image for the full-size capture.
 
 ## Clock in and change phase
 
@@ -59,5 +59,21 @@ On a larger screen, Sam can review the active assignment and recent entries side
 Each installation has its own accounts. The clock shows device time before sign-in and organization time afterward.
 
 ![Orenclocks sign-in form and yellow clock face with blank credentials](screenshots/sign-in.png)
+
+## Admin preview
+
+These three Chrome captures show the admin controls in v0.4.0-rc.4 using fictional API responses.
+
+An admin can find jobs that need phases and change several assignments in one save.
+
+![Jobs with Birch Library selected, one person clocked in and two allowed phases](screenshots/admin-jobs.png)
+
+Robin has an open shift. Team shows why the admin needs to close or correct the shift before disabling access.
+
+![Team directory with the supervisor's account details and disabled action](screenshots/admin-team.png)
+
+Sam’s eight hours appear once in attendance. The costing report keeps the three hours of rough-in separate from the five hours of wiring.
+
+![Attendance, phase totals and individual entries for Birch Library](screenshots/admin-reports.png)
 
 [Install with an agent](operator-prompt.md) · [Install manually](deployment.md#fresh-local-installation) · [Back to the overview](../README.md)

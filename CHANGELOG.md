@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0-rc.4
+
+- Manage jobs, phase assignments and accounts from dedicated **Jobs** and **Team** pages. Job numbers, site addresses, phase codes and contact emails are optional. **Settings** holds the organization name and time zone.
+- Duplicate a job's active phase assignments or preview and import up to 50 new jobs per CSV. One conflict cancels the whole import. A stale checklist cannot overwrite another person's change.
+- Filter reports by worker, job and phase. Review daily attendance and export it as CSV. Crew flags shifts open for 12 hours and links to their local start day.
+- **Upgrade requires migration 007.** Verify a pre-upgrade backup and read the [rollback instructions](docs/deployment.md#upgrade-and-rollback). The [installer and agent prompt](README.md#quick-start) use the same [candidate commit](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.4.txt).
+
 ## v0.4.0-rc.3
 
 - Admins can use **Copy invitation** in **Setup → Team** to share a sign-in link and username. The temporary password stays separate. A manual copy option appears if the browser blocks the clipboard.
