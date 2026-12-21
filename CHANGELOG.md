@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.0-rc.3
+
+- Admins can use **Copy invitation** in **Setup → Team** to share a sign-in link and username. The temporary password stays separate. A manual copy option appears if the browser blocks the clipboard.
+- Both the [manual and agent installs](README.md#quick-start) use the same [candidate commit](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.3.txt) and include the [crew onboarding guide](README.md#invite-a-team-member).
+- No new migrations, configuration settings or messaging services are required. Existing installations can follow the [upgrade guide](docs/deployment.md#upgrade-and-rollback).
+
 ## v0.4.0-rc.2
 
 - Added a quick start for workers and first-time operators. Manual and agent installs check the same [candidate commit](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.2.txt) from either the public README or the tagged checkout.

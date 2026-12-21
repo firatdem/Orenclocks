@@ -14,7 +14,7 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-async function fixture(t, role = "worker", timezone = "America/New_York") {
+async function fixture(t, role = "worker", timezone = "America/New_York", site = origin) {
   const context = await browser.newContext({ serviceWorkers: "block" });
   context.setDefaultTimeout(5000);
   const errors = [];
@@ -42,7 +42,7 @@ async function fixture(t, role = "worker", timezone = "America/New_York") {
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
     const p = url.pathname;
-    if (url.origin === origin) {
+    if (url.origin === site) {
       if (["/", "/board", "/reports", "/audit", "/setup"].includes(p))
         return route.fulfill({ path: path.join(root, "templates", "index.html") });
       if (/^\/static\/(fonts\/)?[\w-]+\.(js|css|svg|woff2)$/.test(p))
@@ -329,6 +329,69 @@ test("a name-only settings edit preserves an intervening time zone change", asyn
   await idle(page);
   assert.deepEqual(changed, { name: "Workshop East", expected: { name: "Workshop" } });
   assert.equal(await page.inputValue("#organization [name=timezone]"), session.user.timezone);
+});
+
+const team = [
+  { id: 1, username: "lee.admin", display_name: "Lee", role: "admin", active: true },
+  { id: 2, username: "sam.west", display_name: "Sam", role: "worker", active: true },
+  { id: 3, username: "sam.east", display_name: "Sam", role: "manager", active: true },
+  { id: 4, username: "pat", display_name: "Pat", role: "worker", active: false }
+];
+
+test("admin copies only the selected username and public sign-in URL, with no password or delivery", async t => {
+  const site = "https://clock.example.org:8443";
+  const { page, api } = await fixture(t, "admin", "UTC", site);
+  api["admin/users"] = { users: team };
+  await page.goto(site + "/setup?filter=private#draft");
+  await page.waitForSelector("#users li");
+  assert.equal(await page.isVisible("#local-invitation"), false);
+  const buttons = page.getByRole("button", { name: "Copy invitation" });
+  assert.equal(await buttons.count(), 2);
+  // Intercept the browser boundary so the tests never replace the operator's clipboard.
+  const messages = [];
+  await page.exposeFunction("captureInvitation", text => messages.push(text));
+  await page.evaluate(() => { navigator.clipboard.writeText = window.captureInvitation; });
+  await page.fill("#user [name=password]", randomUUID());
+  const requests = [];
+  page.on("request", request => requests.push(request.method()));
+  for (const username of ["sam.east", "sam.west"]) {
+    const row = page.locator("#users li").filter({ hasText: username });
+    await row.getByRole("button", { name: "Copy invitation" }).click();
+    await row.getByRole("status").filter({ hasText: "Invitation copied for " + username }).waitFor();
+    assert.equal(await page.locator("#users [role=status]").count(), 1);
+    assert.equal(messages.at(-1), [
+      "Welcome to the team!",
+      "Time clock: " + site + "/",
+      "Username: " + username,
+      "",
+      "I'll share your temporary password separately. Change it at first sign-in, then sign back in."
+    ].join("\n"));
+  }
+  assert.equal(messages.length, 2);
+  assert.deepEqual(requests, []);
+});
+
+test("blocked copy offers selectable text on a phone, warns about localhost and clears on sign-out", async t => {
+  const { page, api } = await fixture(t, "admin");
+  api["admin/users"] = { users: team };
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(origin + "/setup");
+  await page.waitForSelector("#local-invitation");
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException("Denied", "NotAllowedError"); };
+  });
+  const secret = randomUUID();
+  await page.fill("#user [name=password]", secret);
+  await page.getByRole("button", { name: "Copy invitation" }).first().click();
+  const field = page.getByRole("textbox", { name: "Invitation for sam.west" });
+  const message = await field.inputValue();
+  assert.ok(message.includes(origin + "/") && message.includes("Username: sam.west"));
+  assert.ok(!message.includes(secret) && !message.includes("/setup"));
+  assert.ok(await field.evaluate(el => el.readOnly && el.selectionStart === 0 && el.selectionEnd === el.value.length));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click("#logout");
+  await page.waitForSelector("#signin");
+  assert.equal(await page.locator("#users").innerHTML(), "");
 });
 
 test("an undelivered user form can only reconcile its key, with no saved personal fields", async t => {

@@ -4,7 +4,7 @@ Run these commands on the chosen host from a trusted checkout. This path uses Py
 
 For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
 
-For `v0.4.0-rc.2`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.2^{commit}'` with [`a1000e541c290abe94bfbe7b0816fec36b5de040`](revisions/v0.4.0-rc.2.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
+For `v0.4.0-rc.3`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.3^{commit}'` with the [published commit for v0.4.0-rc.3](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.3.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
 
 ## Inspect before changing anything
 
@@ -70,6 +70,8 @@ python ops/clock.py verify
 
 ## Passwords and shared devices
 
+For [crew onboarding](../README.md#invite-a-team-member), open **Setup → Team** on the crew's HTTPS site. **Copy invitation** uses the current site's sign-in address and the selected username. The admin sends the message through their own service and shares the temporary password separately. A loopback link only works on the installation computer.
+
 The first administrator chooses a personal password in `create-admin` and can use the clock immediately. For accounts created in **Setup**, give each person a unique temporary password privately. Administrative resets, including the host command `python ops/clock.py reset-password`, revoke the affected account’s sessions and set a temporary password. Run that command only in a private interactive terminal.
 
 At the next sign-in, the person enters the temporary password as the current password and chooses a different personal password of 12–128 characters. They must finish this step before using the clock, reports or administration. To change a personal password later, including the owner’s, open **Time clock → Change password**. A successful change signs the person out on every device. Sign in again with the new password. Keep credentials out of logs, tickets and agent conversations.
@@ -101,6 +103,7 @@ Before accepting real records, test the intended HTTPS domain on a physical iPho
 | `python ops/clock.py test` | Test summary against a new PostgreSQL project with temporary storage and no installed database connection |
 | `python ops/clock.py verify` | One running app in this Compose project, the configured loopback binding, current schema, an active organization administrator and HTTP 200 with the expected JSON status for `/health/live` and `/health/ready` |
 | Phone or browser on a disposable installation | Create a fictional worker, job and phases. Replace the worker’s temporary password, sign in again, clock in, switch phase and clock out. Confirm both phase totals and entry history as an administrator |
+| Invitation on the disposable installation | In **Setup → Team**, use **Copy invitation** for the fictional worker. Check the sign-in URL and username privately. Confirm the temporary password is absent. If copying is blocked, check the selectable text. Do not send the invitation |
 | Shared-device trial with fictional data | Check idle lock, reauthentication and sign-out. Interrupt connectivity during sign-out. Confirm that private views stay hidden on reload, then reconnect and confirm server sign-out |
 | `python ops/clock.py stop` then `python ops/clock.py up` and `verify` | Existing records and status remain after restart. Schedule downtime first |
 | Backup and isolated restore below | Archive validated against a fresh database, expected row counts and schema |

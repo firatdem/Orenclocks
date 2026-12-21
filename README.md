@@ -6,6 +6,8 @@ Orenclocks is a self-hosted time clock for small crews. It tracks hours by job a
 
 **Joining a crew?** Open the link from your administrator. Sign in, replace your temporary password and sign back in. In **Time clock**, choose your job and phase, then tap **Clock in**. Tap **Change phase** when the work changes and **Clock out** when you finish.
 
+**Adding someone to your crew?** Create their account in **Setup → Team**, then [send an invitation](#invite-a-team-member) through your usual messaging service.
+
 **Trying it on your own computer?** You'll need Git, Python 3.10+ and Docker with Compose. No subscription or AI service is required.
 
 1. [Copy the agent prompt](#install-with-an-agent) or [follow the manual steps](#install-manually). Enter the first admin password privately in your terminal.
@@ -25,7 +27,17 @@ For crew access from phones, [set up HTTPS](docs/deployment.md#production-behind
 
 Supervisors can see who's working where, correct entries with a reason and export hours by job, phase or worker. Each installation runs one organization on Flask and PostgreSQL with Docker Compose.
 
-**[v0.4.0-rc.2](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [previous container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
+**[v0.4.0-rc.3](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [previous container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
+
+## Invite a team member
+
+Sign in as an admin at the [HTTPS address](docs/deployment.md#production-behind-https) your crew can reach from their phones. Links to `localhost` or `127.0.0.1` only work on the installation computer.
+
+1. In **Setup**, make sure the job is active and has at least one allowed phase.
+2. Under **Team**, enter the person's display name and username, choose their role and set a unique temporary password. Select **Create user**.
+3. Select **Copy invitation** beside their name. This button appears for active accounts other than your own. If the browser blocks copying, select and copy the displayed message manually.
+4. Paste the invitation into a text from your VoIP number, an email or a direct message. It includes the site's root URL and username, never the password. Check the recipient and send it yourself. Orenclocks sends nothing automatically.
+5. **Share the temporary password separately and privately**, for example in person. The new team member must change it at first sign-in and sign back in before clocking in.
 
 ## Who can do what
 
@@ -64,11 +76,13 @@ The [engineering quick reference](docs/engineering-quick-reference.md) links to 
 Give this prompt to a coding agent with terminal access on the computer where you want to run Orenclocks. The agent and manual paths use the same [operator commands](docs/deployment.md).
 
 ```text
-Install tag v0.4.0-rc.2 of https://github.com/firatdem/Orenclocks locally.
-Before running project code, verify that the tag and HEAD both resolve to
-a1000e541c290abe94bfbe7b0816fec36b5de040. Stop if either differs.
+Install tag v0.4.0-rc.3 of https://github.com/firatdem/Orenclocks locally.
+Before running project code, verify the tag and HEAD against the full commit at
+https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.3.txt
+Stop if unavailable or different.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
+Show me how to use Copy invitation and share temporary passwords separately.
 ```
 
 The agent handles the setup commands. You enter the first administrator details in a private terminal and confirm sign-in. For a different host or HTTPS, see the [operator prompts](docs/operator-prompt.md).
@@ -77,13 +91,13 @@ The agent handles the setup commands. You enter the first administrator details 
 
 Start in a persistent directory on the computer that will run Orenclocks. Use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. [Check the host](docs/deployment.md#inspect-before-changing-anything) first. Run `docker compose ls --all` to include stopped installations. For an existing installation, follow the [upgrade guide](docs/deployment.md#upgrade-and-rollback).
 
-For a new installation, clone the candidate below. The last two commands must each print [`a1000e541c290abe94bfbe7b0816fec36b5de040`](docs/revisions/v0.4.0-rc.2.txt). Stop if either value differs.
+For a new installation, clone the candidate below. The last two commands must each print the [published commit for v0.4.0-rc.3](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.3.txt). Stop if the reference is missing or either value differs.
 
 ```sh
 git clone --no-checkout https://github.com/firatdem/Orenclocks.git
 cd Orenclocks
-git switch --detach v0.4.0-rc.2
-git rev-parse 'refs/tags/v0.4.0-rc.2^{commit}'
+git switch --detach v0.4.0-rc.3
+git rev-parse 'refs/tags/v0.4.0-rc.3^{commit}'
 git rev-parse HEAD
 ```
 
