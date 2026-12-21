@@ -29,7 +29,7 @@ Orenclocks is an independent, open-source rebuild of that idea.
 
 For crew access from phones, [set up HTTPS](docs/deployment.md#production-behind-https) on a host you control. The local trial is reachable only on the installation computer.
 
-**[v0.4.0-rc.4](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [previous container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
+**[v0.4.0-rc.4](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [image scan results](docs/verification.md#rc4-image-scan) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
 
 ## Admin controls
 
@@ -88,9 +88,8 @@ Give this prompt to a coding agent with terminal access on the computer where yo
 
 ```text
 Install tag v0.4.0-rc.4 of https://github.com/firatdem/Orenclocks locally.
-Before running project code, verify the tag and HEAD against the full commit at
-https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.4.txt
-Stop if unavailable or different.
+Before running project code, verify that the tag and HEAD both resolve to
+9db37a28fdb06b55783d446ff6dc741728e00852. Stop if either differs.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 Show me how to use Copy invitation and share temporary passwords separately.
@@ -102,7 +101,7 @@ The agent handles the setup commands. You enter the first administrator details 
 
 Start in a persistent directory on the computer that will run Orenclocks. Use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. [Check the host](docs/deployment.md#inspect-before-changing-anything) first. Run `docker compose ls --all` to include stopped installations. For an existing installation, follow the [upgrade guide](docs/deployment.md#upgrade-and-rollback).
 
-For a new installation, clone the candidate below. The last two commands must each print the [published commit for v0.4.0-rc.4](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.4.txt). Stop if the reference is missing or either value differs.
+For a new installation, clone the candidate below. The last two commands must each print [`9db37a28fdb06b55783d446ff6dc741728e00852`](docs/revisions/v0.4.0-rc.4.txt). Stop if the reference is missing or either value differs.
 
 ```sh
 git clone --no-checkout https://github.com/firatdem/Orenclocks.git

@@ -4,7 +4,7 @@ Run these commands on the chosen host from a trusted checkout. This path uses Py
 
 For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
 
-For `v0.4.0-rc.4`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.4^{commit}'` with the [published commit for v0.4.0-rc.4](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.4.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
+For `v0.4.0-rc.4`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.4^{commit}'` with [`9db37a28fdb06b55783d446ff6dc741728e00852`](revisions/v0.4.0-rc.4.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
 
 ## Inspect before changing anything
 

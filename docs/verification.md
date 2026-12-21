@@ -2,7 +2,7 @@
 
 ## v0.4.0-rc.4
 
-The checks below used disposable PostgreSQL databases and fictional accounts. The browser suite uses local API fixtures. The [maintainer checklist](release.md) covers clean builds, install verification and recovery.
+The checks for [`9db37a2`](https://github.com/firatdem/Orenclocks/commit/9db37a28fdb06b55783d446ff6dc741728e00852) used disposable PostgreSQL databases and fictional accounts. The browser suite uses local API fixtures. The [maintainer checklist](release.md) covers clean builds, install verification and recovery.
 
 | Check | Evidence |
 | --- | --- |
@@ -12,7 +12,20 @@ The checks below used disposable PostgreSQL databases and fictional accounts. Th
 | Migration 007 | A schema 006 fixture retained its open shift, session, original receipt and audit event. The same key replayed the original clock-in and the worker could still clock out. |
 | Privacy and recovery | Tests cover admin-only contact and address reads, exclusion of private values from receipts, rollback on failed audit writes and conflicts between simultaneous edits. |
 
-See [GitHub Actions](https://github.com/firatdem/Orenclocks/actions/workflows/checks.yml) for checks on published revisions. Earlier container findings below are historical. Review the images you build before using real records.
+The clean archive passed both Ruff checks, `python3 ops/clock.py test` and `npm test` after a locked install. The test environment used Node 24, Playwright 1.62.1, installed Chrome, Flask 3.1.3, Gunicorn 27.0.1, psycopg 3.3.10 and PostgreSQL 17. See [GitHub Actions](https://github.com/firatdem/Orenclocks/actions/workflows/checks.yml) for checks on published revisions.
+
+In a separate loopback rehearsal, all three roles signed in on rc.3. The worker and supervisor replaced temporary passwords. A clock-in replayed after a second session closed it, leaving no open shift. A subsequent open shift survived migration 007. The supervisor closed it on rc.4 and the three CSV downloads returned the expected rows. The pre-upgrade archive passed isolated restore and a separate recovery on rc.3 retained the open shift and the original three- and five-hour entries. See the [rollback steps](deployment.md#upgrade-and-rollback).
+
+### RC4 image scan
+
+Trivy 0.77.0 checked the locally built Linux amd64 images with its vulnerability database dated 2026-12-21. Counts are package matches, including those without a listed fix.
+
+| Local image | High | Critical | With a listed fix |
+| --- | ---: | ---: | ---: |
+| App `850348d12f98` | 51 | 0 | 0 |
+| PostgreSQL `455b706f03a3` | 90 | 3 | 0 |
+
+The critical matches were SQLite CVE-2025-7458, libxml2 CVE-2026-6653 and zlib CVE-2023-45853. These also appear in the [earlier review](#container-findings). The counts alone do not establish whether the application reaches an affected operation. An independent assessment and a review of every new match remain outstanding. Rebuild and rescan the images on the target before using real records or exposing the service to the internet.
 
 ## v0.4.0-rc.1
 
