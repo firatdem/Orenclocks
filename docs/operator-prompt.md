@@ -5,9 +5,10 @@
 Give this prompt to a coding agent with terminal access on the target computer. A public clone requires no GitHub credentials. Keep tokens and passwords out of chat.
 
 ```text
-Install tag v0.4.0-rc.3 of https://github.com/firatdem/Orenclocks locally.
-Before running project code, verify that the tag and HEAD both resolve to
-8eb65c5e9c4e66e34ba1d539327aaaadc007d743. Stop if either differs.
+Install tag v0.4.0-rc.4 of https://github.com/firatdem/Orenclocks locally.
+Before running project code, verify the tag and HEAD against the full commit at
+https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.4.txt
+Stop if unavailable or different.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 Show me how to use Copy invitation and share temporary passwords separately.

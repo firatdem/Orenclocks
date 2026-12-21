@@ -202,6 +202,12 @@ nav a:hover, nav [aria-current] { border-color: var(--ink); }
 .entries .voided { text-decoration: line-through; color: var(--muted); }
 .board-tools { margin-top: -.85rem; }
 .board-tools button { white-space: nowrap; }
+#crew-review { border-left: 4px solid var(--yellow); padding: .8rem 1rem; background: var(--face); }
+.board-tools .line { justify-content: end; }
+@media (max-width: 31rem) {
+  .board-tools { flex-wrap: wrap; gap: .55rem; }
+  .board-tools .line { width: 100%; }
+}
 #crew-punch, #crew-phase { overflow-wrap: anywhere; }
 #crew-person { color: var(--blue); }
 .board-lists .crew-action { color: var(--blue); padding: .5rem .72rem; white-space: nowrap; }
@@ -227,9 +233,15 @@ nav a:hover, nav [aria-current] { border-color: var(--ink); }
 }
 #period, #audit-period { padding-block: 1.25rem 0; }
 #period label:first-child { flex-grow: 2; }
+@media (min-width: 48rem) and (max-width: 70rem) {
+  #period { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 #report-summary { border-top: 1px solid var(--rule); padding-top: 1.4rem; }
 #report-summary strong { color: var(--blue); font: 500 clamp(1.28rem, 3vw, 2rem)/1.1 var(--mono); }
 #report-summary:empty { display: none; }
+#attendance > .row { flex-wrap: wrap; padding: 1rem 0 0; }
+#show-days[aria-expanded=true] { color: var(--face); background: var(--blue); border-color: var(--blue); }
+#days-rows td:nth-child(3), #days-rows td:nth-child(4) { font-size: .87rem; }
 #crew .meta button { padding-inline: .7rem 0; }
 #timeline { width: min(43rem, 94%); }
 .events li {
@@ -324,6 +336,11 @@ td:last-child { color: var(--blue); }
   td:nth-child(3)::before { content: "Entries"; }
   td:nth-child(4)::before { content: "Workers"; }
   td:nth-child(5)::before { content: "Hours"; }
+  #days-rows tr { grid-template-columns: 1fr 1fr; gap: .2rem .75rem; }
+  #days-rows td:nth-child(3)::before { content: "First in"; }
+  #days-rows td:nth-child(4)::before { content: "Last out"; }
+  #days-rows td:nth-child(5)::before { content: "Entries"; }
+  #days-rows td:nth-child(6)::before { content: "Hours"; }
 }
 @media (prefers-reduced-motion: reduce) {
   .second-hand { display: none; }

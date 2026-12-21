@@ -13,9 +13,9 @@ PAGE_SIZE = 30
 # Never expose arbitrary audit JSON. New fields and entity types require review.
 _FIELDS = {
     "organization": ("id", "name", "timezone"),
-    "user": ("id", "display_name", "role", "active", "password_changed"),
-    "job": ("id", "name", "active"),
-    "phase": ("id", "name", "active"),
+    "user": ("id", "display_name", "role", "active", "password_changed", "email_changed"),
+    "job": ("id", "name", "active", "job_number", "address_changed"),
+    "phase": ("id", "name", "active", "code"),
     "job_phase": ("job_id", "phase_id", "active"),
     "time_entry": (
         "id",
@@ -50,7 +50,7 @@ def _snapshot(entity_type, data):
         if key == "id" or key.endswith("_id"):
             if (type(value) is int and 0 < value < 2**63) or (key == "replaces_id" and value is None):
                 fields[key] = value
-        elif key in ("active", "password_changed"):
+        elif key in ("active", "password_changed", "email_changed", "address_changed"):
             if isinstance(value, bool):
                 fields[key] = value
         elif key.endswith("_at"):

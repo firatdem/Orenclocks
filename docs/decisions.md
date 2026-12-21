@@ -68,7 +68,7 @@ A generated project name prevents accidental reuse of a volume. Operator secrets
 
 ## 9. Supervised work
 
-A worker whose phone is unavailable still needs an accurate start time. Giving supervisors full Setup access would also let them change roles and reset passwords. Crew offers two narrower operations. Supervisors can attach an existing or new phase to an active job and can act on a worker's live shift. The existing `manager` role keeps its stored identifier. Job creation, global phase changes and assignment removal remain administrative.
+A worker whose phone is unavailable still needs an accurate start time. Giving supervisors full admin access would also let them change roles and reset passwords. Crew offers two narrower operations. Supervisors can attach an existing or new phase to an active job and can act on a worker's live shift. The existing `manager` role keeps its stored identifier. Job creation, global phase changes and assignment removal remain administrative.
 
 The actor owns the receipt and audit event. The worker owns the entry. Both user rows are locked in ID order, and the server verifies the target before replay. Supervisor punches use the same time rules as personal punches and include a reason. This adds a confirmation step and can briefly queue competing requests. Revisit if separate crews need different supervisor assignments within an organization.
 
@@ -144,7 +144,7 @@ A failed request needs a traceable reference even when no business action commit
 
 An administrator who sets a permanent password could continue signing in as a worker. New accounts and administrative or operator resets use temporary passwords. These sessions can inspect their own session, change the password or sign out. The first owner chooses a personal password at bootstrap. Existing users keep their passwords on upgrade.
 
-Changing a password requires the current one and a different replacement. The server limits failed attempts. A successful change updates the password, records an audit event and revokes that user's sessions in one transaction. The user must sign in again on each device. Revisit if installations need invitations or an external identity provider.
+Changing a password requires the current one and a different replacement. The server limits failed attempts. A successful change updates the password, records an audit event and revokes that user's sessions in one transaction. The user must sign in again on each device. Revisit if installations need self-service activation or an external identity provider.
 
 [Migration](../migrations/006_passwords.sql) · [Access checks](../orenclocks/http/auth.py) · [Password changes](../orenclocks/services/auth.py) · [Rotation and concurrency tests](../tests/test_passwords.py) · [Operator reset test](../tests/test_routing.py)
 
@@ -168,7 +168,7 @@ A read-only check could miss a delayed request. After confirmation the browser s
 
 Saving a stale name form could undo another administrator's time-zone change and move entries between report dates. Each new edit sends only changed fields and their original values in `expected`. The server checks those values under the organization lock. Independent edits merge. A conflicting edit receives a replayable 409 and requires a refresh. A single revision number would also reject unrelated changes. Field comparisons cannot detect a change followed by a return to the original value. Revisit if that distinction matters.
 
-[Setup form](../orenclocks/static/management.js) · [Locked update](../orenclocks/services/management.py) · [Merge, conflict and legacy replay tests](../tests/test_management.py)
+[Settings form](../orenclocks/static/management.js) · [Locked update](../orenclocks/services/management.py) · [Merge, conflict and legacy replay tests](../tests/test_management.py)
 
 ## 23. Report size and pagination
 
@@ -185,3 +185,51 @@ An unrelated HTTP listener could answer a health probe and an incomplete install
 The base images included high-severity package findings with available fixes. We kept the PostgreSQL 17 Bookworm base to preserve data-directory and locale compatibility, pinned upstream image digests, applied targeted Debian updates and rebuilt gosu with a patched Go toolchain. A new database build takes more time, disk space and network access. Debian upgrades come from the configured signed repositories at build time. Revisit the extra build steps when the upstream image incorporates these fixes. Review unresolved findings before using real data.
 
 [Operator](../ops/clock.py) · [Operator tests](../ops/test_operator.py) · [Build](../Dockerfile) · [Scan results](verification.md#container-findings)
+
+## 25. Team contacts and invitations
+
+Putting contact details on the shared crew roster would expose them to supervisors. The admin directory rechecks access in the same snapshot as the account list. It returns optional email, open-shift state and the password-change requirement. A new account and a reset both require a password change, so the UI cannot infer a first sign-in. Login still uses the username. Email edits record a change flag and keep the address out of audit snapshots and response receipts.
+
+Automatic delivery would require a messaging service and a trusted destination. **Copy invitation** builds a message locally from the site origin, username and password instructions. The admin verifies the recipient, sends the message and shares any temporary password separately. There is no delivery confirmation. Revisit if owners need verified addresses or tracked onboarding.
+
+[Team interface](../orenclocks/static/team.js) · [Account rules](../orenclocks/services/management.py) · [Directory queries](../orenclocks/repositories/management.py) · [Contact and rollback tests](../tests/test_team_admin.py) · [Clipboard tests](../tests/browser.cjs)
+
+## 26. Job identity, archival and duplication
+
+Deleting a finished job would break references from past entries. Archive jobs and phases in place. Restore makes enabled links usable again when both ends are active. Stable IDs preserve the costing groups across renames. Optional job numbers and phase codes stay unique within each organization and catalog, ignoring case. Archiving keeps them reserved. Site addresses belong to the admin directory and stay out of action receipts and audit snapshots.
+
+Rebuilding the same checklist by hand risks omissions. Duplication creates a fresh job and copies only enabled links to active phases under the source job lock. The new number and address must be supplied separately if needed. Time stays with the source. The two jobs can later diverge. Revisit if teams need centrally maintained templates or labels fixed at the time of work.
+
+[Directory migration](../migrations/007_admin_directory.sql) · [Catalog rules](../orenclocks/services/management.py) · [Duplicate operation](../orenclocks/services/job_admin.py) · [Archive, identifier and copy tests](../tests/test_job_admin.py)
+
+## 27. Saving a job's allowed phases
+
+Saving one request per checkbox could leave a partially updated job. Replacing every link unconditionally could erase a supervisor's recent addition. One action supplies the original and desired sets of active phase IDs. The server locks the job and relevant phases, then compares the original set with the current enabled links to active phases. A mismatch records a replayable 409. An accepted save changes only the differences and commits each link's audit event with the receipt. Hidden links to archived phases survive.
+
+Concurrent editors may have to review and submit their choices again, even if they touched different phases. Revisit if conflicts become frequent enough to justify merging edits. Race two admins, add a phase from Crew during editing and force a failure on the second audit event to check atomicity.
+
+[Checklist](../orenclocks/static/jobs.js) · [Selection rules](../orenclocks/services/job_admin.py) · [Phase locks](../orenclocks/repositories/job_admin.py) · [Concurrency and rollback tests](../tests/test_job_admin.py)
+
+## 28. Report filters and downloads
+
+Filtering the current page in the browser would leave totals and downloads covering different work. Apply worker, job and phase IDs together in the organization-scoped SQL for summaries, grouped hours, entry pages, cursors and exports. Historical review includes archived assignments even when the active clock no longer offers them. Reject malformed or unknown selections before returning data.
+
+An itemized job export can include several people's hours. Require a worker or job before producing that file. A phase-only search still supports grouped totals across jobs. Revisit if a broader itemized export needs its own permission. Compare both CSVs with the same archived job and phase, and reject a cursor from another selection.
+
+[Report filters](../orenclocks/http/management.py) · [Report SQL](../orenclocks/repositories/management.py) · [CSV output](../orenclocks/http/exports.py) · [Filter and paging tests](../tests/test_report_filters.py)
+
+## 29. A job import creates a whole batch or nothing
+
+Entering jobs individually is slow. Updating existing records by a matching name could silently change historical report labels. The administrator previews a UTF-8 CSV, then confirms a create-only import of at most 50 jobs. The server checks the file again and commits one receipt for the batch plus a separate audit event for each new job. One conflict rolls back the entire batch. A retry replays that outcome.
+
+Preview checks formatting. It cannot reserve names while the admin reviews them. A conflict requires correcting the file and submitting a new action. Revisit the batch limit if ordinary lists regularly need splitting. Exercise duplicate names, competing imports, an interrupted reply and an audit failure.
+
+[Import rules](../orenclocks/services/job_admin.py) · [Import tests](../tests/test_job_import.py) · [Preview and interrupted reply](../tests/browser.cjs)
+
+## 30. Attendance and long shifts
+
+The gap between first in and last out can include breaks. Group matching entries by worker and local start date, sum elapsed time on completed entries and mark the day open while a matching entry remains open. This keeps phase changes visible in costing and counts the same work once in attendance. Days with no matching entries say nothing about scheduled work or absence.
+
+Crew flags shifts open for 12 hours at the last refresh. This threshold is a review aid. An automatic clock-out would invent an end time. The shortcut selects the start day even when a shift crosses a month boundary. A legitimate long shift can still trigger the reminder. Revisit the threshold if teams need different review intervals or splitting overnight work becomes a requirement.
+
+[Crew](../orenclocks/static/crew.js) · [Attendance tests](../tests/test_attendance.py) · [Three-role workflow](../tests/test_supervised_clock.py) · [Month boundary check](../tests/browser.cjs)

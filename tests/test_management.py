@@ -142,7 +142,8 @@ def test_users_revoke_sessions_protect_admin_and_exclude_credentials(app, seed, 
     first = send(admin, path, create, key=key)
     assert first.status_code == 201 and first.json["username"] == "avery"
     assert send(admin, path, create, key=key).json == first.json
-    assert first.json in admin.get(path).json["users"]
+    listed = {**first.json, "email": None, "must_change_password": True, "open_shift": False, "has_entries": False}
+    assert listed in admin.get(path).json["users"]
     assert send(admin, path, create).status_code == 409
     assert "password" not in first.json and "password_hash" not in first.json
     assert (

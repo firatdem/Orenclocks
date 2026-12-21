@@ -2,7 +2,9 @@
 
 ## Start with the work
 
-The personal clock answers three questions. Am I clocked in? Which job and phase am I on? What can I do next? Status, assignment and actions share a single area. Recent entries follow on a phone. Crew, Reports, History and Setup are visible only to the roles that use them.
+The personal clock answers three questions. Am I clocked in? Which job and phase am I on? What can I do next? Status, assignment and actions share a single area. Recent entries follow on a phone.
+
+Supervisors and administrators also see **Crew**, **Reports** and **History**. Administrators have **Jobs**, **Team** and **Settings**. Use **Refresh** for the latest records.
 
 ## Account access
 
@@ -10,7 +12,35 @@ The first administrator signs in with the password chosen during terminal setup.
 
 The screen locks after 15 minutes of inactivity. A hidden tab conceals its contents and checks the session when you return. **Sign out** immediately hides private records. If the connection fails, server sign-out may still be pending. Reconnect and sign in again to replace the previous session. Use a trusted browser profile, particularly for admin work. Saved pending requests can remain in that profile after sign-out.
 
-Setup sends only the organization settings you edited. If another admin changed the same field first, check the latest values before saving again. A time-zone change can move earlier shifts between report dates.
+**Settings** sends only the organization fields you edited. If another admin changed the same field first, check the latest values before saving again. A time-zone change can move earlier shifts between report dates.
+
+## Team
+
+Search by display name, username or email. Combine **Role** and **Status** to narrow the list. **Temporary password** finds accounts marked **Password change required**. Both new accounts and resets have this status. It gives no sign-in history.
+
+1. Under **Add a team member**, enter a display name and unique username. Choose a role, set a unique temporary password and select **Create user**. On a phone, **Add member** takes you to the form.
+2. Select **Copy invitation** beside the right username. It is available for active accounts other than your own. If the browser blocks copying, copy the selectable text. The invitation includes the site's sign-in address, username and instructions. For phones, copy from the crew's HTTPS site. A local trial link works only on the installation computer.
+3. Paste the invitation into your own text message or email. Check the recipient and send it yourself. Share the temporary password separately and privately. Orenclocks sends no SMS or email.
+
+The optional email is an admin contact field. Sign-in uses the username. **Details → Edit** lets you change the display name, email or role, or set a new temporary password. Clear the email field to remove it. A role change or password reset signs that person out everywhere. For your own password use **Change password**.
+
+Use **Details → Individual report** for hours and **Time history** for changes to entries. **Disable** blocks access and preserves time records. If the person has an open shift, confirm when the work ended. Use **Crew** to clock them out now or correct the end in **Reports**, then refresh **Team**. To restore access, find the inactive account and choose **Enable**. You cannot disable your own account or remove your own admin role.
+
+## Jobs and phases
+
+Find a job by name, number or site address. **Needs phases** lists active jobs with no usable assignment. Select a job to see who is working there. **View crew** opens the roster for the job. **View hours** opens its report.
+
+1. Select **New job** and give it a name. The job number and site address are optional. Only admins see the site address.
+2. In **Allowed phases**, check the work people can record. **Save phases** applies the selection together. **Reset selection** discards unsaved checks. If another person changed the assignments, review the latest list before saving again.
+3. To create and attach a phase immediately, choose **New phase** on the job. Save any pending selections first. To manage reusable phases and their optional codes, switch to **Phase library**. Search by name or code and select an active phase to see linked jobs or view hours across jobs.
+
+For several new jobs, choose **Import CSV**. Download the blank template and keep the headings. Save up to 50 rows in UTF-8, one job per line. Use commas for blank numbers and addresses and quote values containing commas. Choose **Preview jobs** and review the parsed rows. A duplicate job name or number during import cancels the whole batch, even if the existing job is archived. After import, **Needs phases** shows jobs still waiting for assignments.
+
+**Duplicate** creates a new job with the original's enabled, active phases. Give it a new name and enter its own number and address if needed. All shifts stay with the original job.
+
+**Archive** prevents new clock-ins against that job or phase. Existing shifts can still close, and past hours stay in reports. To remove a phase from just one job, uncheck it there and save. Removing the last usable phase blocks new clock-ins on that job.
+
+To bring an archived item back, filter by **Archived** and select **Restore**. Check the enabled links that become available again. Archiving retains job numbers and phase codes. Each must be unique within its own list, even with different capitalization.
 
 ## Visual language
 
@@ -27,13 +57,21 @@ Crew displays the last check time, team-wide on and off counts and the number of
 
 With a job selected, the heading counts only people clocked in there. Expand **Off the clock** to see everyone available across the team. **Clock in** and **Add phase** preselect the current job when eligible. Both still require confirmation.
 
+**Job hours** opens a report for the selected job. Crew flags visible shifts open for at least 12 hours at the last check. **Review hours** selects the worker and the day the shift started in the organization’s time zone. Confirm actual working time before correcting anything. The alert leaves the shift open.
+
+## Reports and history
+
 Use the worker number beside each name to distinguish people who share a name. In Reports, supervisors can add, edit or void worker time. Administrators can also adjust supervisors and administrators. If someone closes a shift while a form is open, refresh and check the recorded end before submitting another change.
 
 In Reports, use **Add missed entry** or **Edit**. The date and time pickers follow the displayed organization zone. For a one-day report the date starts on that day. A wider report uses today if it falls within the period and otherwise leaves the date blank. Choose a different end date for overnight work. During the repeated hour, select the first or second occurrence. An open shift needs an explicit end time for correction.
 
-Apply a worker and up to 366 days with **Run report**. The name and ID above the totals identify the selection. **Next entries** and **Previous entries** move through 50 entries at a time, newest first. Each page refreshes the totals for the whole period. If a correction invalidates a page, run the report again. On phones, job and phase sit above labeled values to keep hours visible without horizontal scrolling.
+Choose up to 366 days and any combination of **Worker**, **Job** and **Phase**, then select **Run report**. The end date is exclusive. For June, start on June 1 and set the end date to July 1. Select a job to compare its phases or a phase to compare jobs. Combining filters keeps only entries matching every selection. Archived jobs and phases remain available in reports. A rename changes the label shown for earlier work.
 
-**Totals CSV** downloads fresh totals for the selected period. **Entries CSV** appears for one person and exports all their completed, valid entries in that period. Both include job and phase IDs for tracking renames. For more than 10,000 export rows, use shorter periods. Changing a filter hides downloads, page controls and **Add missed entry** until the report runs again.
+**Daily attendance** shows first in, last out, entry count and completed hours for each person and local start date. The current filters apply, so a job-specific view only shows time on that job. **Open** means a matching shift has no end time yet. A day with no matching entries has no row. **Attendance CSV** downloads all matching days.
+
+Hours count completed, nonvoided entries that started in the selected period. Overnight work stays on the start date. Open shifts appear separately. **Next entries** and **Previous entries** move through 50 entries at a time, newest first. Each page refreshes totals for the whole selection. If a correction invalidates a page, run the report again.
+
+**Totals CSV** downloads fresh totals by job and phase. Choose a worker or job to enable **Entries CSV**. It includes every matching completed, nonvoided entry across all pages. A job export can include multiple people's names and hours. Both files include job and phase IDs. For more than 10,000 export rows, use shorter periods. Changing a filter hides downloads, page controls and **Add missed entry** until the report runs again.
 
 Use **History** beside an entry for the full sequence of changes, oldest first. Use the **History** tab to search by change date, newest first. Expand **Before and after** to see what changed. Supervisors see worker time history. Admins can also filter on **Setup**. The worker selection then clears because setup events concern the organization.
 
@@ -47,4 +85,6 @@ Damaged records appear separately. A readable key can still be checked. If the k
 
 ## Review checklist
 
-Check worker and administrator flows at phone and desktop widths. Include temporary passwords, interrupted sign-out, idle lock, two admins editing Setup, a long name, empty and multi-page reports, an archived assignment, a lost reply, keyboard navigation and reduced motion. Check the clock title, job name, phase and action labels together.
+Use fictional records on a disposable installation. Check worker, supervisor and administrator flows at phone and desktop widths. Include temporary passwords, a blocked clipboard, interrupted sign-out, idle lock, a long name, empty and multi-page reports, a lost reply, keyboard navigation and reduced motion. Check the clock title, job name, phase and action labels together.
+
+Try simultaneous edits to organization settings and a job's allowed phases. Duplicate a job and check that its hours start at zero. Archive and restore a phase. Compare a filtered report to both downloads. Check that the invitation omits email and password, then discard the test message without sending it.

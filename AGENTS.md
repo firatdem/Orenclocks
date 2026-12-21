@@ -20,7 +20,7 @@ After migration, let the owner run `python ops/clock.py create-admin` in a priva
 
 On the new installation, confirm that the owner can sign in, run the [acceptance checks](docs/deployment.md#acceptance-checks) and test the backup using `restore-test`. Keep the same project and volume through the restart. Check with the owner before interrupting active work. If anything is pending, report that clearly and resume from that step.
 
-After owner sign-in, explain [how to invite a team member](README.md#invite-a-team-member). In **Setup → Team**, the admin creates the account, uses **Copy invitation** and sends the message themselves. Keep the temporary password separate and private. Explain that phones need the crew's HTTPS address. Never paste an invitation into chat or send one on the owner's behalf.
+After owner sign-in, explain [how to invite a team member](README.md#invite-a-team-member). Show the admin **Jobs** for assigning phases, then **Team → Add a team member**. The admin creates the account, uses **Copy invitation** and sends the message themselves. Keep the temporary password separate and private. Explain that phones need the crew's HTTPS address. Never paste an invitation into chat or send one on the owner's behalf.
 
 ### A little tradition
 

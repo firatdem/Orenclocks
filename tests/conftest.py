@@ -1,7 +1,8 @@
-"""A new randomly named PostgreSQL database for each test session."""
+"""Randomly named PostgreSQL databases for the suite and isolated upgrade checks."""
 
 import os
 import secrets
+from contextlib import contextmanager
 from uuid import uuid4
 
 import psycopg
@@ -17,8 +18,8 @@ from orenclocks.validation import password_hash
 PASSWORD = secrets.token_urlsafe(20)
 
 
-@pytest.fixture(scope="session")
-def app():
+@contextmanager
+def isolated_app():
     url = os.getenv("TEST_DATABASE_URL")
     if not url:
         pytest.fail("Provide a disposable TEST_DATABASE_URL or run python ops/clock.py test.")
@@ -36,12 +37,18 @@ def app():
                     "COOKIE_SECURE": False,
                 }
             )
-            with application.app_context():
-                migrate()
-                migrate()
             yield application
         finally:
             admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+
+
+@pytest.fixture(scope="session")
+def app():
+    with isolated_app() as application:
+        with application.app_context():
+            migrate()
+            migrate()
+        yield application
 
 
 @pytest.fixture
@@ -65,6 +72,10 @@ def hashed():
 
 @pytest.fixture
 def seed(db, hashed):
+    return seed_crew(db, hashed)
+
+
+def seed_crew(db, hashed):
     ids = {"password": PASSWORD}
     org = db.execute("""INSERT INTO organizations(name,timezone)
                         VALUES ('Cedar Workshop','America/New_York') RETURNING id""").fetchone()["id"]

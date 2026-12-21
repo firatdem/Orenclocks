@@ -64,11 +64,11 @@ def migrate():
 # against the live catalog without scanning the installation's business data.
 _COLUMNS = {
     "organizations": "id singleton name timezone",
-    "users": "id org_id username display_name password_hash role active must_change_password",
+    "users": "id org_id username display_name email password_hash role active must_change_password",
     "sessions": "token_hash org_id user_id expires_at last_seen_at",
     "login_attempts": "bucket failures expires_at",
-    "jobs": "id org_id name active",
-    "phases": "id org_id name active",
+    "jobs": "id org_id name active job_number site_address",
+    "phases": "id org_id name active code",
     "job_phases": "org_id job_id phase_id active",
     "time_entries": (
         "id org_id worker_id job_id phase_id started_at ended_at voided_at replaces_id requires_active_worker"
@@ -98,14 +98,18 @@ def _invariants_ready(conn):
     return conn.execute("""
         SELECT
           (SELECT count(*) = 1 FROM public.recovery_state WHERE singleton AND generation IS NOT NULL)
-          AND EXISTS (
-            SELECT FROM pg_index i
-             WHERE i.indrelid = 'public.time_entries'::regclass
-               AND i.indexrelid = to_regclass('public.one_open_shift')
-               AND i.indisvalid AND i.indisready AND i.indisunique AND i.indpred IS NOT NULL
+          AND (
+            SELECT count(*) = 3 FROM pg_index i
+              JOIN (VALUES
+                ('public.time_entries'::regclass, to_regclass('public.one_open_shift'), 'worker_id'),
+                ('public.jobs'::regclass, to_regclass('public.jobs_number_per_org'), 'lower(job_number)'),
+                ('public.phases'::regclass, to_regclass('public.phases_code_per_org'), 'lower(code)')
+              ) AS required(table_oid, index_oid, second_key)
+                ON i.indrelid = required.table_oid AND i.indexrelid = required.index_oid
+             WHERE i.indisvalid AND i.indisready AND i.indisunique AND i.indpred IS NOT NULL
                AND i.indnkeyatts = 2
                AND pg_get_indexdef(i.indexrelid, 1, false) = 'org_id'
-               AND pg_get_indexdef(i.indexrelid, 2, false) = 'worker_id'
+               AND pg_get_indexdef(i.indexrelid, 2, false) = required.second_key
           )
           AND (
             SELECT count(*) = 6 FROM pg_constraint c

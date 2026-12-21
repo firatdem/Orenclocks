@@ -40,14 +40,22 @@ def catalog(conn, actor):
 
 
 def lock_pair(conn, actor, data):
+    # Assignment editors lock the job first. A punch waiting for that lock
+    # must not hold the link they are changing, even if the planner joins it first.
+    job = conn.execute(
+        "SELECT active FROM jobs WHERE org_id=%s AND id=%s FOR SHARE",
+        (actor["org_id"], data["job_id"]),
+    ).fetchone()
+    if job is None:
+        return None
     return conn.execute(
         """
-        SELECT a.active AND j.active AND p.active AS enabled
-        FROM job_phases a JOIN jobs j ON (a.org_id,a.job_id)=(j.org_id,j.id)
+        SELECT %s AND a.active AND p.active AS enabled
+        FROM job_phases a
         JOIN phases p ON (a.org_id,a.phase_id)=(p.org_id,p.id)
-        WHERE a.org_id=%s AND a.job_id=%s AND a.phase_id=%s FOR SHARE OF a,j,p
+        WHERE a.org_id=%s AND a.job_id=%s AND a.phase_id=%s FOR SHARE OF a,p
     """,
-        (actor["org_id"], data["job_id"], data["phase_id"]),
+        (job["active"], actor["org_id"], data["job_id"], data["phase_id"]),
     ).fetchone()
 
 

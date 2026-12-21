@@ -1,4 +1,4 @@
-"""Recompute completed hours for the requested period at download time."""
+"""Recompute filtered time reports at download time."""
 
 import csv
 from io import StringIO
@@ -36,16 +36,17 @@ def _csv_chunks(header, rows):
         yield stream.getvalue()
 
 
-def _download(report, worker, kind, columns, rows, values):
-    start, end = report["start"], report["end"]
-    prefix = f"{kind}-worker-{worker['worker_id']}" if worker else kind
-    identity = [worker["worker_id"], _spreadsheet_text(worker["worker_name"])] if worker else []
-    header = ["Worker ID", "Worker"] if worker else []
-    header.extend([*columns, "Start date", "End date (exclusive)", "Time zone", "Job ID", "Phase ID"])
-    records = (
-        [*identity, *values(row), start, end, report["timezone"], row["job_id"], row["phase_id"]]
-        for row in rows
-    )
+def _worker_values(worker):
+    return [worker["worker_id"], _spreadsheet_text(worker["worker_name"])]
+
+
+def _csv_response(filters, kind, header, records):
+    start, end = filters["start"], filters["end"]
+    prefix = kind
+    for key in ("worker", "job", "phase"):
+        selected = filters[key + "_id"]
+        if selected is not None:
+            prefix += f"-{key}-{selected}"
     return Response(
         _csv_chunks(header, records),
         mimetype="text/csv",
@@ -53,14 +54,51 @@ def _download(report, worker, kind, columns, rows, values):
     )
 
 
+def _download(report, filters, kind, columns, rows, values):
+    header = [*columns, "Start date", "End date (exclusive)", "Time zone", "Job ID", "Phase ID"]
+    records = (
+        [*values(row), report["start"], report["end"], report["timezone"], row["job_id"], row["phase_id"]]
+        for row in rows
+    )
+    return _csv_response(filters, kind, header, records)
+
+
+@bp.get("/api/reports/attendance.csv")
+@require("admin", "manager")
+def download_attendance(actor):
+    filters = report_parameters()
+    report = management.attendance(actor, **filters)
+    zone = ZoneInfo(report["timezone"])
+    header = [
+        "Day", "Worker ID", "Worker", "First in", "Last out", "Entries", "Open", "Hours", "Time zone",
+        "Start date", "End date (exclusive)", "Worker filter ID", "Job filter ID", "Phase filter ID",
+    ]
+    records = (
+        [
+            row["day"].isoformat(), *_worker_values(row),
+            row["first_in"].astimezone(zone).isoformat(),
+            row["last_out"].astimezone(zone).isoformat() if row["last_out"] else "",
+            row["entry_count"], row["open_count"], row["total_hours"], report["timezone"],
+            report["start"], report["end"], filters["worker_id"], filters["job_id"], filters["phase_id"],
+        ]
+        for row in report["rows"]
+    )
+    return _csv_response(filters, "attendance", header, records)
+
+
 @bp.get("/api/reports.csv")
 @require("admin", "manager")
 def download_report(actor):
-    report = management.review(actor, *report_parameters(), include_entries=False)
-    columns = ["Job", "Phase", "Entries", "Distinct workers", "Hours"]
+    filters = report_parameters()
+    report = management.review(actor, **filters, include_entries=False)
+    worker = report["summary"]["worker"]
+    identity = _worker_values(worker) if worker else []
+    columns = ["Worker ID", "Worker"] if worker else []
+    columns.extend(["Job", "Phase", "Entries", "Distinct workers", "Hours"])
 
     def values(row):
         return [
+            *identity,
             _spreadsheet_text(row["job_name"]),
             _spreadsheet_text(row["phase_name"]),
             row["entry_count"],
@@ -68,18 +106,20 @@ def download_report(actor):
             row["total_hours"],
         ]
 
-    return _download(report, report["summary"]["worker"], "hours", columns, report["rows"], values)
+    return _download(report, filters, "hours", columns, report["rows"], values)
 
 
 @bp.get("/api/reports/entries.csv")
 @require("admin", "manager")
 def download_entries(actor):
-    report = management.completed_entries(actor, *report_parameters())
+    filters = report_parameters()
+    report = management.completed_entries(actor, **filters)
     zone = ZoneInfo(report["timezone"])
-    columns = ["Entry ID", "Job", "Phase", "Started", "Ended", "Hours"]
+    columns = ["Worker ID", "Worker", "Entry ID", "Job", "Phase", "Started", "Ended", "Hours"]
 
     def values(row):
         return [
+            *_worker_values(row),
             row["id"],
             _spreadsheet_text(row["job_name"]),
             _spreadsheet_text(row["phase_name"]),
@@ -88,4 +128,4 @@ def download_entries(actor):
             row["elapsed_hours"],
         ]
 
-    return _download(report, report["worker"], "entries", columns, report["entries"], values)
+    return _download(report, filters, "entries", columns, report["entries"], values)

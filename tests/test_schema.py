@@ -1,6 +1,45 @@
 """The migration ledger alone cannot prove that clock operations will work."""
 
+from uuid import uuid4
+
 import pytest
+from conftest import isolated_app, login, seed_crew, send
+
+from orenclocks import db as schema
+
+
+def test_admin_upgrade_preserves_an_open_shift_session_and_receipt(monkeypatch, hashed):
+    scripts = schema.scripts()
+    previous = {name: sql for name, sql in scripts.items() if name[:3] <= "006"}
+    with isolated_app() as application, application.app_context():
+        with monkeypatch.context() as old:
+            old.setattr(schema, "scripts", lambda: previous)
+            schema.migrate()
+        with schema.connect() as conn:
+            crew = seed_crew(conn, hashed)
+        client = application.test_client()
+        login(client)
+        key = uuid4()
+        pair = {"job_id": crew["job_id"], "phase_id": crew["phase_id"]}
+        original = send(client, "/api/clock-in", pair, key)
+        assert original.status_code == 201
+        assert not schema.ready()
+
+        schema.migrate()
+        schema.migrate()
+        assert schema.ready()
+        replay = send(client, "/api/clock-in", pair, key)
+        assert replay.headers["Idempotency-Replayed"] == "true" and replay.data == original.data
+        entry = client.get("/api/status").json["entry"]
+        assert entry["id"] == original.json["entry"]["id"] and entry["ended_at"] is None
+        with schema.connect() as conn:
+            assert conn.execute("SELECT COUNT(*) AS n FROM audit_events").fetchone()["n"] == 1
+            assert conn.execute("SELECT job_number, site_address FROM jobs").fetchone() == {
+                "job_number": None, "site_address": None
+            }
+            assert not conn.execute("SELECT 1 FROM users WHERE email IS NOT NULL").fetchone()
+            assert not conn.execute("SELECT 1 FROM phases WHERE code IS NOT NULL").fetchone()
+        assert send(client, "/api/clock-out", {"entry_id": entry["id"]}).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -13,6 +52,30 @@ import pytest
         (
             "ALTER TABLE sessions RENAME COLUMN token_hash TO unavailable_hash",
             "ALTER TABLE sessions RENAME COLUMN unavailable_hash TO token_hash",
+        ),
+        (
+            "ALTER TABLE jobs RENAME COLUMN job_number TO unavailable_number",
+            "ALTER TABLE jobs RENAME COLUMN unavailable_number TO job_number",
+        ),
+        (
+            "ALTER TABLE jobs RENAME COLUMN site_address TO unavailable_address",
+            "ALTER TABLE jobs RENAME COLUMN unavailable_address TO site_address",
+        ),
+        (
+            "ALTER TABLE phases RENAME COLUMN code TO unavailable_code",
+            "ALTER TABLE phases RENAME COLUMN unavailable_code TO code",
+        ),
+        (
+            "ALTER TABLE users RENAME COLUMN email TO unavailable_email",
+            "ALTER TABLE users RENAME COLUMN unavailable_email TO email",
+        ),
+        (
+            "ALTER INDEX jobs_number_per_org RENAME TO unavailable_index",
+            "ALTER INDEX unavailable_index RENAME TO jobs_number_per_org",
+        ),
+        (
+            "ALTER INDEX phases_code_per_org RENAME TO unavailable_index",
+            "ALTER INDEX unavailable_index RENAME TO phases_code_per_org",
         ),
         (
             "ALTER INDEX one_open_shift RENAME TO unavailable_index",
@@ -46,6 +109,12 @@ import pytest
     ids=[
         "login-table",
         "session-column",
+        "job-number-column",
+        "site-address-column",
+        "phase-code-column",
+        "user-email-column",
+        "job-number-index",
+        "phase-code-index",
         "open-shift-index",
         "overlap-constraint",
         "active-worker-constraint",

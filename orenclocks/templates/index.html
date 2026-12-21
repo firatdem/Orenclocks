@@ -8,6 +8,8 @@
   <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/league-spartan.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/jobs.css">
+  <link rel="stylesheet" href="/static/team.css">
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
@@ -18,9 +20,11 @@
       <nav id="tabs" aria-label="Main" hidden>
         <a href="/" data-page="clock" aria-current="page">Time clock</a>
         <a href="/board" data-page="board" hidden>Crew</a>
+        <a href="/jobs" data-page="jobs" hidden>Jobs</a>
+        <a href="/team" data-page="team" hidden>Team</a>
         <a href="/reports" data-page="reports" hidden>Reports</a>
         <a href="/audit" data-page="audit" hidden>History</a>
-        <a href="/setup" data-page="setup" hidden>Setup</a>
+        <a href="/setup" data-page="setup" hidden>Settings</a>
       </nav>
       <div class="account" id="account" hidden>
         <button class="quiet" id="person" title="Change password" aria-label="Change password"></button>
@@ -98,7 +102,7 @@
             <form class="stack" id="start">
               <label>Job<select name="job_id" required></select></label>
               <label>Phase<select name="phase_id" required></select></label>
-              <p id="empty-catalog" class="subtle" hidden>No job has an available phase. An administrator can allow phases in Setup.</p>
+              <p id="empty-catalog" class="subtle" hidden>No job has an available phase. An administrator can allow phases in Jobs.</p>
               <button class="primary" id="clock-in"></button>
               <button class="outline" type="button" id="cancel" hidden>Cancel</button>
             </form>
@@ -116,7 +120,10 @@
             <p id="crew-summary"></p>
             <p class="subtle" id="checked"></p>
           </div>
-          <button id="add-phase" class="outline" aria-haspopup="dialog">Add phase</button>
+          <div class="line">
+            <button id="crew-report" class="quiet" hidden>Job hours</button>
+            <button id="add-phase" class="outline" aria-haspopup="dialog">Add phase</button>
+          </div>
         </div>
         <div id="job-filter" role="group" aria-label="Filter crew by job">
           <button id="all-jobs" aria-pressed="true">All jobs</button>
@@ -127,6 +134,7 @@
             Find job
           </button>
         </div>
+        <p id="crew-review" role="status" hidden></p>
         <div class="columns board-lists">
           <div class="card">
             <h2 class="pad row working" aria-live="polite" aria-atomic="true">
@@ -160,6 +168,8 @@
       <section class="stack" id="reports" aria-label="Reports" hidden>
         <form id="period" class="card pad line">
           <label>Worker<select name="worker_id"></select></label>
+          <label>Job<select name="job_id"></select></label>
+          <label>Phase<select name="phase_id"></select></label>
           <label>Start date<input name="start" type="date" required></label>
           <label>End date (exclusive)<input name="end" type="date" required></label>
           <button class="primary">Run report</button>
@@ -167,11 +177,30 @@
         <div id="report-summary" class="row" aria-live="polite"></div>
         <div class="line report-actions">
           <button id="missed" class="outline">Add missed entry</button>
+          <button id="show-days" class="outline" aria-expanded="false" aria-controls="attendance" hidden>Daily attendance</button>
           <a id="download" class="outline" download>Totals CSV</a>
           <a id="itemized" class="outline" download hidden>Entries CSV</a>
         </div>
         <p class="subtle" id="bounds"></p>
-        <p class="subtle">Hours include completed, nonvoided entries that started in this period. Downloads use the latest records for the displayed report.</p>
+        <p class="subtle">Hours include completed, nonvoided entries that started in this period. Downloads use the latest matching records. Choose a worker or job to download individual entries.</p>
+        <section class="card stack" id="attendance" aria-label="Daily attendance" hidden>
+          <div class="row pad report-actions">
+            <h2 tabindex="-1" id="days-heading">Daily attendance</h2>
+            <a class="outline" id="days-csv" download>Attendance CSV</a>
+          </div>
+          <p class="subtle">Each row covers one person’s matching entries by local start date. Hours exclude open entries and gaps between shifts.</p>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Day</th><th>Worker</th><th>First in</th><th>Last out</th><th>Entries</th><th>Hours</th></tr></thead>
+              <tbody id="days-rows"></tbody>
+            </table>
+          </div>
+          <div class="row" id="days-controls" hidden>
+            <button class="outline" id="days-prev">Previous days</button>
+            <span class="subtle" id="days-count" aria-live="polite"></span>
+            <button class="outline" id="days-next">Next days</button>
+          </div>
+        </section>
         <div class="card">
           <h2 class="pad">Hours by job and phase</h2>
           <div class="scroll">
@@ -220,7 +249,7 @@
           <ul id="timeline-list" class="events"></ul>
         </div>
       </dialog>
-      <section class="stack" id="setup" aria-label="Setup" hidden>
+      <section class="stack" id="setup" aria-label="Settings" hidden>
         <div class="card pad stack">
           <h2>Organization</h2>
           <form class="line" id="organization">
@@ -229,52 +258,124 @@
             <button class="outline">Save</button>
           </form>
         </div>
-        <div class="columns">
+        <div class="columns settings-links">
           <div class="card pad stack">
-            <h2>Jobs</h2>
-            <form class="line" id="job">
-              <label>Job name<input name="name" required maxlength="100"></label>
-              <button class="outline">Add job</button>
-            </form>
-            <ul id="jobs"></ul>
+            <h2>Jobs and phases</h2>
+            <p>Set up a job, choose its phases and review who is working there.</p>
+            <button class="outline" id="go-jobs">Manage jobs</button>
           </div>
           <div class="card pad stack">
-            <h2>Phases</h2>
-            <form class="line" id="phase">
-              <label>Phase name<input name="name" required maxlength="100"></label>
-              <button class="outline">Add phase</button>
-            </form>
-            <ul id="phases"></ul>
+            <h2>Team access</h2>
+            <p>Invite team members, manage their roles and reset passwords.</p>
+            <button class="outline" id="go-team">Manage team</button>
           </div>
         </div>
-        <div class="card pad stack">
-          <h2>Allowed phases</h2>
-          <form class="line" id="allow">
-            <label>Job<select name="job_id" required></select></label>
-            <label>Phase<select name="phase_id" required></select></label>
-            <button class="primary">Allow phase</button>
-          </form>
-          <ul id="pairs"></ul>
+      </section>
+      <section class="stack" id="jobs" aria-label="Jobs" hidden>
+        <div class="row catalog-head">
+          <div role="group" aria-label="Manage jobs or phases" class="catalog-tabs">
+            <button id="show-jobs" aria-pressed="true">Jobs</button>
+            <button id="show-phases" aria-pressed="false">Phase library</button>
+          </div>
+          <div class="line">
+            <button id="import-open" class="quiet" aria-haspopup="dialog">Import CSV</button>
+            <button id="new-item" class="primary" aria-haspopup="dialog">New job</button>
+          </div>
         </div>
-        <div class="card pad stack">
-          <h2>Team</h2>
-          <form class="stack" id="user" method="post">
-            <div class="line">
-              <label>Display name<input name="display_name" required maxlength="100"></label>
-              <label>Username<input name="username" required pattern="[a-z0-9_.\-]{3,64}" maxlength="64"
-                autocapitalize="none" autocomplete="off" title="3–64 lowercase letters, numbers, periods, underscores or hyphens"></label>
-              <label>Role<select name="role"><option value="worker">Worker</option>
-                <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
+        <div class="catalog-layout">
+          <div class="card directory">
+            <div class="list-filters">
+              <label><span id="catalog-label">Find a job</span>
+                <input id="catalog-search" type="search" placeholder="Name, number or address" autocomplete="off">
+              </label>
+              <label>Status<select id="catalog-status">
+                <option value="active">Active</option><option value="all">All</option>
+                <option id="no-phase-filter" value="empty">Needs phases</option>
+                <option value="inactive">Archived</option>
+              </select></label>
             </div>
-            <div class="line">
-              <label>Temporary password<input type="password" name="password" required minlength="12" maxlength="128"
-                placeholder="12 or more characters" autocomplete="new-password"></label>
-              <button class="primary">Create user</button>
+            <div class="row">
+              <p id="catalog-count" class="subtle" role="status"></p>
+              <button id="clear-catalog" class="quiet">Clear filters</button>
             </div>
-            <p class="subtle">Invitations include the sign-in link and username. Share the temporary password separately and privately.</p>
+            <ul id="catalog-list" aria-label="Search results"></ul>
+          </div>
+          <section id="catalog-detail" class="card pad stack" aria-label="Selected record" tabindex="-1"></section>
+        </div>
+        <dialog id="import-dialog" aria-labelledby="import-title">
+          <form class="pad stack" id="import-form" method="post" autocomplete="off">
+            <h2 id="import-title">Import jobs</h2>
+            <p class="subtle">Use a UTF-8 CSV with up to 50 jobs. Keep all three column headings. Only the job name is required.</p>
+            <a href="/static/jobs-template.csv" download>Download blank CSV template</a>
+            <label>Job list<input type="file" accept=".csv,text/csv" required id="import-file"></label>
+            <p id="import-message" role="status"></p>
+            <ol id="import-rows" hidden></ol>
+            <p class="subtle">A duplicate name or job number stops the entire import. Existing jobs stay unchanged. Choose phases for new jobs before the crew clocks in.</p>
+            <div class="line">
+              <button class="primary" id="import-submit">Preview jobs</button>
+              <button type="button" class="quiet" id="import-cancel">Cancel</button>
+            </div>
           </form>
+        </dialog>
+        <dialog id="item-dialog" aria-labelledby="item-title">
+          <form id="item-editor" class="pad stack" autocomplete="off" method="post">
+            <h2 id="item-title"></h2>
+            <p class="subtle" id="item-help"></p>
+            <label><span id="item-name-label">Job name</span><input name="name" required maxlength="100" pattern=".*\S.*"></label>
+            <label>Job number (optional)<input name="job_number" maxlength="40"></label>
+            <label>Site address (optional)<input name="site_address" maxlength="250"></label>
+            <label>Phase code (optional)<input name="code" maxlength="40"></label>
+            <div class="line">
+              <button class="primary" id="item-submit">Save</button>
+              <button type="button" class="quiet" id="item-cancel">Cancel</button>
+            </div>
+          </form>
+        </dialog>
+      </section>
+      <section class="columns" id="team" aria-label="Team" hidden>
+        <div class="card pad stack">
+          <div class="row">
+            <h2>Directory</h2>
+            <button class="outline" id="team-add">Add member</button>
+          </div>
+          <div id="team-filters" role="search" aria-label="Team directory">
+            <label>Search<input id="team-search" type="search" autocomplete="off" placeholder="Name, username or email"></label>
+            <label>Role<select id="team-role">
+              <option value="">All roles</option><option value="worker">Worker</option>
+              <option value="manager">Supervisor</option><option value="admin">Admin</option>
+            </select></label>
+            <label>Status<select id="team-status">
+              <option value="">All statuses</option><option value="active">Active</option>
+              <option value="inactive">Inactive</option><option value="password">Temporary password</option>
+              <option value="open">On the clock</option>
+            </select></label>
+          </div>
+          <div class="row">
+            <p class="subtle" id="team-count" role="status"></p>
+            <button class="quiet" id="team-clear">Clear filters</button>
+          </div>
           <p class="subtle" id="local-invitation" hidden>Local trial links work only on this computer. For phone access, copy invitations from your crew’s HTTPS site.</p>
           <ul id="users"></ul>
+        </div>
+        <div class="card pad stack">
+          <h2>Add a team member</h2>
+          <form class="stack" id="user" method="post">
+            <label>Display name<input name="display_name" required maxlength="100" pattern=".*\S.*"></label>
+            <label>Username<input name="username" required pattern="[a-z0-9_.\-]{3,64}" maxlength="64"
+              autocapitalize="none" autocomplete="off" title="3–64 lowercase letters, numbers, periods, underscores or hyphens"></label>
+            <label>Email (optional)<input type="email" name="email" maxlength="254" autocomplete="off"
+              autocapitalize="none" spellcheck="false" aria-describedby="team-contact"></label>
+            <p class="subtle" id="team-contact">For admin reference only. Sign-in uses the username. Orenclocks sends no email.</p>
+            <div>
+              <label>Role<select name="role" aria-describedby="team-access"><option value="worker">Worker</option>
+                <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
+              <p class="subtle" id="team-access"></p>
+            </div>
+            <label>Temporary password<input type="password" name="password" required minlength="12" maxlength="128"
+              placeholder="12 or more characters" autocomplete="new-password"></label>
+            <button class="primary">Create user</button>
+            <p class="subtle">Invitations include the sign-in link and username. Share the temporary password separately and privately.</p>
+          </form>
         </div>
       </section>
     </div>
@@ -348,12 +449,18 @@
   <dialog id="edit-user" aria-labelledby="user-heading">
     <form id="account-settings" class="pad stack" method="post">
       <h2 id="user-heading">Edit account</h2>
-      <label>Display name<input name="display_name" required maxlength="100"></label>
-      <label>Role<select name="role"><option value="worker">Worker</option>
-        <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
+      <label>Display name<input name="display_name" required maxlength="100" pattern=".*\S.*"></label>
+      <label>Email (optional)<input type="email" name="email" maxlength="254" autocomplete="off"
+        autocapitalize="none" spellcheck="false" aria-describedby="account-contact"></label>
+      <p class="subtle" id="account-contact">Only admins see this address. Clear it to remove it.</p>
+      <div>
+        <label>Role<select name="role" aria-describedby="account-access"><option value="worker">Worker</option>
+          <option value="manager">Supervisor</option><option value="admin">Admin</option></select></label>
+        <p class="subtle" id="account-access"></p>
+      </div>
       <label>Reset temporary password (optional)<input type="password" name="password" minlength="12" maxlength="128"
-        autocomplete="new-password" placeholder="Leave empty to keep the password"></label>
-      <p class="subtle">A reset signs the user out everywhere and requires a new password at sign-in.</p>
+        autocomplete="new-password" placeholder="Leave blank to keep it"></label>
+      <p class="subtle" id="account-help"></p>
       <div class="line">
         <button class="primary">Save changes</button>
         <button class="quiet" id="cancel-user" type="button">Cancel</button>

@@ -1,8 +1,22 @@
 # Verification record
 
+## v0.4.0-rc.4
+
+The checks below used disposable PostgreSQL databases and fictional accounts. The browser suite uses local API fixtures. The [maintainer checklist](release.md) covers clean builds, install verification and recovery.
+
+| Check | Evidence |
+| --- | --- |
+| Docker and PostgreSQL | 190 tests and two subtests passed. The Gunicorn runtime passed both health probes. |
+| Browser and instructions | 26 Chrome tests and three install guide checks passed. The tests cover stale selections, interrupted imports, filtered downloads, permissions and narrow screens. |
+| Three-role workflow | An admin imported a job. A supervisor assigned phases and closed an archived job’s open shift. The worker switched phases. Deactivation was blocked until clock-out. The final report kept three and five hours separate, and daily attendance showed eight hours. |
+| Migration 007 | A schema 006 fixture retained its open shift, session, original receipt and audit event. The same key replayed the original clock-in and the worker could still clock out. |
+| Privacy and recovery | Tests cover admin-only contact and address reads, exclusion of private values from receipts, rollback on failed audit writes and conflicts between simultaneous edits. |
+
+See [GitHub Actions](https://github.com/firatdem/Orenclocks/actions/workflows/checks.yml) for checks on published revisions. Earlier container findings below are historical. Review the images you build before using real records.
+
 ## v0.4.0-rc.1
 
-The release candidate was tested on disposable loopback installations with fictional accounts. The checks below cover the current version. Historical tests are listed separately.
+The release candidate was tested on disposable loopback installations with fictional accounts. The following results apply to that candidate.
 
 | Check | Evidence |
 | --- | --- |

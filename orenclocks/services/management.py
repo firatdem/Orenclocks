@@ -1,5 +1,6 @@
 """Organization administration, phase costing and immutable time corrections."""
 
+import re
 from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -56,7 +57,7 @@ def update_organization(conn, actor, data):
     if not changes:
         raise Problem(400, "empty_update", "Supply a name or time zone to change.")
     if "expected" not in data:
-        raise Problem(400, "missing_expected_settings", "Refresh Setup before changing the organization.")
+        raise Problem(400, "missing_expected_settings", "Refresh Settings before changing the organization.")
     expected = data["expected"]
     if (
         not isinstance(expected, dict)
@@ -67,7 +68,7 @@ def update_organization(conn, actor, data):
     org = actor["org_id"]
     before = _found(repo.organization(conn, org, lock=True))
     if any(before[field] != original for field, original in expected.items()):
-        raise Problem(409, "stale_settings", "Organization settings changed. Review the latest values in Setup.")
+        raise Problem(409, "stale_settings", "Organization settings changed. Review the latest values in Settings.")
     after = {**before, **changes}
     repo.update_organization(conn, org, after)
     audit(conn, actor, "organization.update", "organization", org, before, after)
@@ -76,11 +77,39 @@ def update_organization(conn, actor, data):
 
 def users(actor):
     with connect() as conn:
+        if actor["role"] != "admin" or not repo.begin_review(conn, actor):
+            raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
         return repo.users(conn, actor["org_id"])
+
+
+def contact_email(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = value.strip(" ")
+        if not value:
+            return None
+        local, _, domain = value.partition("@")
+        if (
+            len(value) <= 254
+            and len(local) <= 64
+            and not local.startswith(".")
+            and not local.endswith(".")
+            and ".." not in local
+            and re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+", local)
+            and all(
+                re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                for label in domain.split(".")
+            )
+        ):
+            return value
+    raise Problem(422, "invalid_email", "Enter one valid email address or leave it blank.")
 
 
 def user_fields(data):
     changes = data.copy()
+    if "email" in data:
+        changes["email"] = contact_email(data["email"])
     if "display_name" in data:
         changes["display_name"] = text(data["display_name"])
     if "role" in data and data["role"] not in ("admin", "manager", "worker"):
@@ -98,7 +127,8 @@ def create_user(conn, actor, fields):
     row = repo.insert_user(conn, actor["org_id"], fields)
     if row is None:
         raise Problem(409, "username_taken", "This username is already in use.")
-    audit(conn, actor, "user.create", "user", row["id"], after=row)
+    audit(conn, actor, "user.create", "user", row["id"],
+          after={**row, "email_changed": fields.get("email") is not None})
     return row, 201
 
 
@@ -126,7 +156,8 @@ def update_user(conn, actor, user_id, changes):
             "in Reports, then disable the account again.",
         )
     password_changed = "password_hash" in changes
-    after = repo.update_user(conn, org, user_id, updated)
+    after = before if changes.keys() == {"email"} else repo.update_user(conn, org, user_id, updated)
+    email_changed = "email" in changes and repo.update_email(conn, org, user_id, changes["email"])
     if password_changed or any(before[k] != after[k] for k in ("role", "active")):
         repo.revoke_sessions(conn, org, user_id)
     audit(
@@ -136,20 +167,45 @@ def update_user(conn, actor, user_id, changes):
         "user",
         user_id,
         before,
-        {**after, "password_changed": password_changed},
+        {**after, "password_changed": password_changed, "email_changed": email_changed},
     )
     return after, 200
 
 
 def catalog(actor, kind):
     with connect() as conn:
-        return repo.catalog(conn, actor["org_id"], kind)
+        if actor["role"] != "admin" or not repo.begin_review(conn, actor):
+            raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
+        return repo.catalog(conn, actor["org_id"], kind, details=True)
 
 
-def create_item(conn, actor, kind, name):
-    row = repo.insert_item(conn, actor["org_id"], kind, name)
+METADATA = {"jobs": {"job_number": 40, "site_address": 250}, "phases": {"code": 40}}
+
+
+def item_metadata(kind, data):
+    fields = {}
+    for field, limit in METADATA[kind].items():
+        if field not in data:
+            continue
+        value = data[field]
+        if value is not None:
+            if not isinstance(value, str) or len(value.strip()) > limit or not value.isprintable():
+                raise Problem(400, "invalid_body", f"Use a single line of up to {limit} characters for {field.replace('_', ' ')}.")
+            value = value.strip() or None
+        fields[field] = value
+    return fields
+
+
+def _catalog_result(row, kind):
     if row is None:
-        raise Problem(409, "name_taken", "This name is already in use.")
+        label = "job number" if kind == "jobs" else "phase code"
+        raise Problem(409, "name_taken", f"This name or {label} is already in use. Check archived items too.")
+    # Site details belong in the admin directory, not historical receipts.
+    return {k: v for k, v in row.items() if k != "site_address" or v is None}
+
+
+def create_item(conn, actor, kind, name, metadata=None):
+    row = _catalog_result(repo.insert_item(conn, actor["org_id"], kind, name, metadata), kind)
     audit(conn, actor, f"{kind}.create", kind[:-1], row["id"], after=row)
     return row, 201
 
@@ -157,21 +213,27 @@ def create_item(conn, actor, kind, name):
 def update_item(conn, actor, kind, item_id, changes):
     org = actor["org_id"]
     before = _found(repo.lock_item(conn, org, kind, item_id))
-    after = repo.update_item(conn, org, kind, item_id, {**before, **changes})
-    if after is None:
-        raise Problem(409, "name_taken", "This name is already in use.")
-    audit(conn, actor, f"{kind}.update", kind[:-1], item_id, before, after)
+    result = repo.update_item(conn, org, kind, item_id, {**before, **changes})
+    after = _catalog_result(result, kind)
+    event = after.copy()
+    if before.get("site_address") != result.get("site_address"):
+        event["address_changed"] = True
+    audit(conn, actor, f"{kind}.update", kind[:-1], item_id, _catalog_result(before, kind), event)
     return after, 200
 
 
 def job_phases(actor):
     with connect() as conn:
+        if actor["role"] != "admin" or not repo.begin_review(conn, actor):
+            raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
         return repo.job_phases(conn, actor["org_id"])
 
 
 def set_job_phase(conn, actor, data):
     org, job, phase = actor["org_id"], data["job_id"], data["phase_id"]
-    _found(repo.lock_pair(conn, org, job, phase))
+    pair = _found(repo.lock_pair(conn, org, job, phase))
+    if not pair["available"]:
+        raise Problem(409, "inactive_pair", "Restore the job and phase before changing this assignment.")
     before = repo.job_phase(conn, org, job, phase)
     after = repo.upsert_job_phase(conn, org, job, phase, data["active"])
     audit(conn, actor, "job_phase.set", "job_phase", job, before, after)
@@ -205,12 +267,19 @@ def _can_revise(actor, worker_role):
     return actor["role"] == "admin" or (actor["role"] == "manager" and worker_role == "worker")
 
 
-def _report_context(conn, actor, start, end, worker_id, *, roster=False):
+def _report_context(conn, actor, start, end, worker_id, job_id, phase_id, *, roster=False):
     snapshot = repo.begin_review(conn, actor)
     if not snapshot or actor["role"] not in ("admin", "manager"):
         raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
     first, last = period(start, end, snapshot["timezone"], max_days=REPORT_DAYS)
-    scope = {"start": first, "end": last, "worker_id": worker_id, "limit": REPORT_ROW_LIMIT + 1}
+    scope = {
+        "start": first,
+        "end": last,
+        "worker_id": worker_id,
+        "job_id": job_id,
+        "phase_id": phase_id,
+        "limit": REPORT_ROW_LIMIT + 1,
+    }
     result = {
         "start": start,
         "end": end,
@@ -228,6 +297,15 @@ def _report_context(conn, actor, start, end, worker_id, *, roster=False):
             _found(selected)
         if roster:
             result["workers"] = workers
+    # Historical time remains reportable after a job, phase or assignment is disabled.
+    # CSV and totals need only the selected IDs, not the full lists for the pickers.
+    for kind, item_id in (("jobs", job_id), ("phases", phase_id)):
+        if roster or item_id is not None:
+            items = repo.catalog(conn, actor["org_id"], kind, item_id=None if roster else item_id)
+            if item_id is not None:
+                _found(next((item for item in items if item["id"] == item_id), None))
+            if roster:
+                result[kind] = items
     return result, scope, selected
 
 
@@ -235,14 +313,16 @@ def _bounded(rows):
     # Fetch one extra row to reject an oversized result before any CSV headers
     # or partial totals reach the browser.
     if len(rows) > REPORT_ROW_LIMIT:
-        raise Problem(400, "report_too_large", "Too many rows. Choose a shorter period or one worker.")
+        raise Problem(400, "report_too_large", "Too many rows. Narrow the dates or add a report filter.")
     return rows
 
 
-def review(actor, start, end, worker_id=None, *, include_entries=True, before=None):
+def review(actor, start, end, worker_id=None, *, job_id=None, phase_id=None, include_entries=True, before=None):
     org = actor["org_id"]
     with connect() as conn:
-        result, scope, worker = _report_context(conn, actor, start, end, worker_id, roster=include_entries)
+        result, scope, worker = _report_context(
+            conn, actor, start, end, worker_id, job_id, phase_id, roster=include_entries
+        )
         cursor = None
         if before is not None:
             cursor = repo.entry_cursor(conn, org, scope, before)
@@ -264,12 +344,18 @@ def review(actor, start, end, worker_id=None, *, include_entries=True, before=No
     return result
 
 
-def completed_entries(actor, start, end, worker_id):
-    if worker_id is None:
-        raise Problem(400, "invalid_worker_id", "Choose a person to download individual entries.")
+def attendance(actor, start, end, worker_id=None, *, job_id=None, phase_id=None):
     with connect() as conn:
-        result, scope, worker = _report_context(conn, actor, start, end, worker_id)
-        result["worker"] = worker
+        result, scope, _ = _report_context(conn, actor, start, end, worker_id, job_id, phase_id)
+        result["rows"] = _bounded(repo.attendance(conn, actor["org_id"], scope, result["timezone"]))
+    return result
+
+
+def completed_entries(actor, start, end, worker_id=None, *, job_id=None, phase_id=None):
+    if worker_id is None and job_id is None:
+        raise Problem(400, "invalid_worker_id", "Choose a worker or job to download entries.")
+    with connect() as conn:
+        result, scope, _ = _report_context(conn, actor, start, end, worker_id, job_id, phase_id)
         result["entries"] = _bounded(repo.entries(conn, actor["org_id"], scope, completed_only=True))
     return result
 

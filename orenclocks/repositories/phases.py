@@ -18,6 +18,7 @@ def options(conn, actor):
                         WHERE a.org_id = %(org_id)s AND a.active
                         ORDER BY a.job_id, a.phase_id) AS job_phases
            FROM users
-           WHERE org_id = %(org_id)s AND id = %(id)s AND active AND role IN ('admin','manager')""",
+           WHERE org_id = %(org_id)s AND id = %(id)s AND active
+             AND NOT must_change_password AND role IN ('admin','manager')""",
         actor,
     ).fetchone()

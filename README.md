@@ -1,12 +1,25 @@
 # Orenclocks
 
-Orenclocks is a self-hosted time clock for small crews. It tracks hours by job and phase so the next estimate can draw on how much time the crew spent on rough-in, finishing and other work.
+**A self-hosted time clock for small crews that tracks hours by job and phase.** Built with Flask and PostgreSQL. Runs on Docker Compose.
+
+I built my first time clock to replace a whiteboard that showed which crews were on each job. The crew pointed out what a daily total missed. Eight hours on one job could mean three hours of rough-in and five of finishing. Keeping those hours separate makes the next estimate more useful.
+
+Orenclocks is an independent, open-source rebuild of that idea.
+
+[Quick start](#quick-start) · [Screenshots](docs/screenshots.md) · [Backend design](#backend-design) · [Engineering decisions](docs/engineering-quick-reference.md) · [Test results](docs/verification.md)
+
+<p align="center">
+  <img src="docs/screenshots/crew.png" width="71%" alt="Crew board with five people clocked in, including Sam Lee working on wiring at Birch Library">
+  <img src="docs/screenshots/mobile-clock.png" width="25%" alt="Sam's phone showing Wiring at Birch Library, the earlier Rough-in entry and the Change phase button">
+</p>
+
+*The same shift on the crew board and Sam’s phone. All records shown are fictional.*
 
 ## Quick start
 
 **Joining a crew?** Open the link from your administrator. Sign in, replace your temporary password and sign back in. In **Time clock**, choose your job and phase, then tap **Clock in**. Tap **Change phase** when the work changes and **Clock out** when you finish.
 
-**Adding someone to your crew?** Create their account in **Setup → Team**, then [send an invitation](#invite-a-team-member) through your usual messaging service.
+**Adding someone to your crew?** Open **Team**, create an account and [send an invitation](#invite-a-team-member) through your usual messaging service.
 
 **Trying it on your own computer?** You'll need Git, Python 3.10+ and Docker with Compose. No subscription or AI service is required.
 
@@ -16,25 +29,23 @@ Orenclocks is a self-hosted time clock for small crews. It tracks hours by job a
 
 For crew access from phones, [set up HTTPS](docs/deployment.md#production-behind-https) on a host you control. The local trial is reachable only on the installation computer.
 
-[Screenshots](docs/screenshots.md) · [Engineering decisions](docs/engineering-quick-reference.md) · [Test results](docs/verification.md)
+**[v0.4.0-rc.4](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [previous container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
 
-<p align="center">
-  <img src="docs/screenshots/crew.png" width="71%" alt="Crew board with five people clocked in, including Sam Lee working on wiring at Birch Library">
-  <img src="docs/screenshots/mobile-clock.png" width="25%" alt="Sam's phone showing Wiring at Birch Library, the earlier Rough-in entry and the Change phase button">
-</p>
+## Admin controls
 
-*The same shift on the crew board and Sam’s phone. All records shown are fictional.*
+[See Jobs, Team and daily attendance](docs/screenshots.md#admin-preview)
 
-Supervisors can see who's working where, correct entries with a reason and export hours by job, phase or worker. Each installation runs one organization on Flask and PostgreSQL with Docker Compose.
-
-**[v0.4.0-rc.3](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [previous container findings](docs/verification.md#container-findings) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
+- In **Jobs**, search by job name, number or address. Select a job, check its allowed phases and choose **Save phases**. Unchecking a phase removes it from just that job. Archiving it in **Phase library** affects every linked job. **Duplicate** copies active phases to a new job. **Import CSV** previews up to 50 jobs before you save.
+- In **Team**, filter by role or account status and open **Details** to edit a profile, reset access or review hours. Disabling an account keeps its history. Email is optional and visible only to admins.
+- In **Crew**, use **Job hours** to review a job. For shifts open at least 12 hours, **Review hours** selects the worker and the day the shift started. It leaves the shift open.
+- In **Reports**, combine a worker, job and phase with a date range. Open **Daily attendance** for first in, last out and hours by person and day. Select a job or worker to download individual entries. The [interface guide](docs/interface.md) covers corrections, historical records and CSVs.
 
 ## Invite a team member
 
 Sign in as an admin at the [HTTPS address](docs/deployment.md#production-behind-https) your crew can reach from their phones. Links to `localhost` or `127.0.0.1` only work on the installation computer.
 
-1. In **Setup**, make sure the job is active and has at least one allowed phase.
-2. Under **Team**, enter the person's display name and username, choose their role and set a unique temporary password. Select **Create user**.
+1. In **Jobs**, make sure the job is active and has at least one allowed phase.
+2. Open **Team** and find **Add a team member**. Enter the person's display name and username, choose their role and set a unique temporary password. Select **Create user**.
 3. Select **Copy invitation** beside their name. This button appears for active accounts other than your own. If the browser blocks copying, select and copy the displayed message manually.
 4. Paste the invitation into a text from your VoIP number, an email or a direct message. It includes the site's root URL and username, never the password. Check the recipient and send it yourself. Orenclocks sends nothing automatically.
 5. **Share the temporary password separately and privately**, for example in person. The new team member must change it at first sign-in and sign back in before clocking in.
@@ -43,12 +54,12 @@ Sign in as an admin at the [HTTPS address](docs/deployment.md#production-behind-
 
 - **Workers** use **Time clock** for their own shifts, phase changes and history.
 - **Supervisors** see live shift counts in **Crew**. Select a job or use **Find job** to search by name. Use **Refresh** for the latest counts. Expand **Off the clock** to clock someone in, or use **Add phase** to attach or create a phase on an existing job.
-- **Reports** shows the whole crew or one worker. Choose the dates and worker, then **Run report**. Download totals by job and phase or [one worker’s completed entries](docs/screenshots/worker-report.png). Open shifts appear separately.
+- **Reports** shows the whole crew or one worker. Choose dates and optional filters, then **Run report**. Download totals by job and phase or [one worker’s completed entries](docs/screenshots/worker-report.png). Open shifts appear separately.
 - **History** shows who changed time, when and why. Open **History** beside a report entry to follow every correction, or [find a voided entry](docs/screenshots/history.png) by the date it changed. Supervisors can review time changes for worker accounts. Admins can also review other staff and setup changes.
 - **Time corrections** let supervisors add, correct or void time for workers only. An administrator handles adjustments for supervisors and administrators. Check the worker number, pick dates and times in the organization's zone and give a reason. The original entry stays in the audit history.
-- **Admins** create jobs in **Setup**, manage assignments and accounts, and can clock other team members in or out. Close or correct any open shift before disabling an account.
+- **Admins** create jobs, manage assignments and accounts, and can clock other team members in or out. Close or correct any open shift before disabling an account.
 
-**Upgrading to v0.4?** Read the [migration and recovery notes](docs/deployment.md#upgrade-and-rollback) before restarting. Migration 006 signs everyone out. Existing accounts keep their passwords. The [request log guide](docs/deployment.md#request-logs) explains how to trace a server error. Refresh open tabs after the upgrade.
+**Upgrading?** This build requires [migration 007](docs/deployment.md#upgrade-and-rollback). Verify a backup before upgrading. If you are also applying migration 006, everyone will need to sign in again. The [request log guide](docs/deployment.md#request-logs) explains how to trace a server error. Refresh open tabs after the upgrade.
 
 ## What happens during a shift
 
@@ -76,9 +87,10 @@ The [engineering quick reference](docs/engineering-quick-reference.md) links to 
 Give this prompt to a coding agent with terminal access on the computer where you want to run Orenclocks. The agent and manual paths use the same [operator commands](docs/deployment.md).
 
 ```text
-Install tag v0.4.0-rc.3 of https://github.com/firatdem/Orenclocks locally.
-Before running project code, verify that the tag and HEAD both resolve to
-8eb65c5e9c4e66e34ba1d539327aaaadc007d743. Stop if either differs.
+Install tag v0.4.0-rc.4 of https://github.com/firatdem/Orenclocks locally.
+Before running project code, verify the tag and HEAD against the full commit at
+https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.4.txt
+Stop if unavailable or different.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 Show me how to use Copy invitation and share temporary passwords separately.
@@ -90,13 +102,13 @@ The agent handles the setup commands. You enter the first administrator details 
 
 Start in a persistent directory on the computer that will run Orenclocks. Use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. [Check the host](docs/deployment.md#inspect-before-changing-anything) first. Run `docker compose ls --all` to include stopped installations. For an existing installation, follow the [upgrade guide](docs/deployment.md#upgrade-and-rollback).
 
-For a new installation, clone the candidate below. The last two commands must each print [`8eb65c5e9c4e66e34ba1d539327aaaadc007d743`](docs/revisions/v0.4.0-rc.3.txt). Stop if either value differs.
+For a new installation, clone the candidate below. The last two commands must each print the [published commit for v0.4.0-rc.4](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.4.txt). Stop if the reference is missing or either value differs.
 
 ```sh
 git clone --no-checkout https://github.com/firatdem/Orenclocks.git
 cd Orenclocks
-git switch --detach v0.4.0-rc.3
-git rev-parse 'refs/tags/v0.4.0-rc.3^{commit}'
+git switch --detach v0.4.0-rc.4
+git rev-parse 'refs/tags/v0.4.0-rc.4^{commit}'
 git rev-parse HEAD
 ```
 
@@ -133,7 +145,7 @@ GET /health/ready returned 200 with the expected status.
 
 ### Try a shift with fictional data
 
-1. In **Setup**, add a job, two phases and an account with the worker role. Allow both phases on the job.
+1. In **Jobs**, create a job and use **New phase** twice to add two phases to it. In **Team**, create a fictional worker.
 2. In a separate browser profile, sign in as the worker. Replace the temporary password and sign back in. Choose the job and first phase, then clock in. As administrator, refresh **Crew** to see the assignment.
 3. Change phase, then clock out. Spend at least a minute on each phase so the hours are visible when rounded to two decimals.
 4. In **Reports**, include today by choosing tomorrow as the exclusive end. Confirm two rows. The summary CSV uses the same period.

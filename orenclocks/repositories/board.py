@@ -14,7 +14,7 @@ def roster(conn, actor):
                 AND e.ended_at IS NULL AND e.voided_at IS NULL
            LEFT JOIN jobs j ON j.org_id = e.org_id AND j.id = e.job_id
            LEFT JOIN phases p ON p.org_id = e.org_id AND p.id = e.phase_id
-           WHERE u.org_id = %s AND u.active AND viewer.active
+           WHERE u.org_id = %s AND u.active AND viewer.active AND NOT viewer.must_change_password
                 AND viewer.role IN ('admin', 'manager')
            ORDER BY e.id IS NULL, lower(u.display_name), u.id""",
         (actor["id"], actor["org_id"]),

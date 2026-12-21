@@ -21,19 +21,21 @@ There is one distinct worker across the job. Adding the two phase-level worker c
 
 | Page | Who can use it | What it does |
 | --- | --- | --- |
-| `/` | Every active account | Sign in, refresh status, clock in or out, switch phase and see the most recent 100 personal entries including voids |
-| `/board` | Supervisor, administrator | See crew totals, search and filter by job, clock someone in or out and add phases to existing jobs. Refresh for the latest snapshot |
-| `/reports` | Supervisor, administrator | Review crew entries, filter by worker and date, see completed hours, export totals or individual entries, record missed time, correct or void |
-| `/audit` | Supervisor, administrator | Review worker time changes, reasons and entry versions. Admins can also review elevated accounts and setup |
-| `/setup` | Administrator | Set name and time zone, manage users, roles and passwords, create or rename jobs and phases, enable allowed pairs |
+| Time clock `/` | Every active account | Sign in, refresh status, clock in or out, switch phase and see the most recent 100 personal entries including voids |
+| Crew `/board` | Supervisor, administrator | Search and filter by job, see who is working, clock someone in or out and add phases to existing jobs |
+| Jobs `/jobs` | Administrator | Manage jobs and the phase library, choose allowed phases, duplicate a job, archive or restore records and open crew or hours views |
+| Team `/team` | Administrator | Find accounts, review access and password state, create or edit accounts, copy invitations and open individual reports or history |
+| Reports `/reports` | Supervisor, administrator | Filter by dates, worker, job and phase. Export completed time, record missed time, correct or void entries |
+| History `/audit` | Supervisor, administrator | Review worker time changes, reasons and entry versions. Admins can also review elevated accounts and setup |
+| Settings `/setup` | Administrator | Set the organization name and time zone |
 
-The five page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. The Supervisor label uses the existing `manager` role in the API and database.
+The seven page routes serve the same application shell. No private data is embedded. The API enforces access even if someone bypasses browser navigation. Usernames are unique per organization and normalized to lowercase. The Supervisor label uses the `manager` role in the API and database.
 
 Every role uses the personal clock for its own shifts. Supervisors can punch for active workers. Only an administrator can add, correct or void time for a supervisor or administrator. Administrators can punch for any other active team member. A supervisor can review all crew entries but can adjust only worker accounts. The server checks the target's current role on writes and again before replay. An assisted punch requires a reason, uses database time and records the signed-in actor separately from the worker.
 
 The owner runs `python ops/clock.py create-admin` in a private terminal to create the organization and first administrator. The owner chooses a personal password and can sign in directly. There is no public registration endpoint.
 
-Accounts created in Setup and passwords reset by an admin or host operator use temporary passwords. The session reports `user.must_change_password`. When true, only session lookup, password change and logout are available after login. Other authenticated requests return 403 `password_change_required`. Migration 006 expires older sessions and preserves existing passwords.
+Accounts created in Team and passwords reset by an admin or host operator use temporary passwords. The session reports `user.must_change_password`. When true, only session lookup, password change and logout are available after login. Other authenticated requests return 403 `password_change_required`. Choosing a personal password clears the flag and requires a new sign-in. Migration 006 expires older sessions and preserves existing passwords.
 
 Deactivation, password changes and role changes revoke the affected sessions. Administrators cannot disable or demote themselves. Attempting to disable someone with an open, nonvoided shift returns 409 `open_shift`. The account stays active and visible on Crew. Close the shift or correct it in Reports, then submit a new disable action with a fresh key.
 
@@ -98,10 +100,12 @@ An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_
 | `POST /api/management/job-phases` | `job_id` and exactly one of `phase_id` or `name` | 201, link an existing active phase or create and link a new phase atomically. Duplicate names and enabled pairs return 409 |
 | `POST /api/management/clock-in` | `worker_id, job_id, phase_id, reason` | 201, the worker's new open entry |
 | `POST /api/management/clock-out` | `worker_id, entry_id, reason` | Close only that worker's specified open entry. A stale target returns 409 |
-| `GET /api/reports` | `start, end` and optional `worker_id` | Job and phase rows with names, IDs, counts and hours, plus a period `summary` |
-| `GET /api/reports.csv` | Same filters | Fresh grouped totals. Individual reports include worker ID and name |
-| `GET /api/reports/entries.csv` | `start, end, worker_id` required | One row per completed valid entry, with identity, job, phase, local timestamps with offsets, elapsed hours, period and zone |
-| `GET /api/management/entries` | Same filters as reports plus optional `before` | `as_of`, `workers`, `summary`, `rows`, up to 50 nonvoided `entries` including open time, and nullable `next_before` |
+| `GET /api/reports` | `start, end` and optional `worker_id`, `job_id`, `phase_id` | Job and phase rows with names, IDs, counts and hours, plus a period `summary` |
+| `GET /api/management/attendance` | Same filters | One row per worker and local start day, with first in, last out, entry count, open count and completed hours |
+| `GET /api/reports/attendance.csv` | Same filters | Daily attendance with local timestamps, offsets, period, time zone and selected filter IDs |
+| `GET /api/reports.csv` | Same filters | Fresh grouped totals. Selecting a worker adds their ID and name |
+| `GET /api/reports/entries.csv` | Same filters, with at least one of `worker_id` or `job_id` | One row per completed valid entry, with worker ID and name, job, phase, local timestamps with offsets, elapsed hours, period and zone |
+| `GET /api/management/entries` | Same filters as reports plus optional `before` | `as_of`, `workers`, `jobs`, `phases`, `summary`, `rows`, up to 50 nonvoided `entries` including open time, and nullable `next_before` |
 | `GET /api/management/audit` | `start, end`, optional `worker_id`, `kind` and `before` | Newest 30 visible events, eligible workers, zone and nullable `next_before` |
 | `GET /api/entries/{id}/history` | Any version's entry ID | All visible events for the original, replacements and voids in chronological order |
 | `POST /api/management/entries` | `worker_id, job_id, phase_id, started_at, ended_at, reason` | 201, audited complete missed entry |
@@ -112,11 +116,17 @@ For both correction and void, copy the original `ended_at` into `expected_ended_
 
 ### Reading reports and history
 
-Omit `worker_id` for all eligible people. A selected ID must be a positive integer. Report filters reject unknown keys, duplicates and blank IDs. The maximum report period is 366 calendar days. Both JSON reports return `summary.worker` (null for all crew), `entry_count`, `distinct_workers`, `open_count` and `total_hours`. Only `open_count` includes unfinished time. People with past entries remain selectable after deactivation. A worker can appear in several phase rows and counts once in the summary.
+Every entry must match all selected filters. A phase alone spans jobs. A job alone spans phases and workers. Adding a worker restricts either view to that person's time. Shortcuts replace the selected filters without putting them in the page URL. They preserve dates except when reviewing a shift open at least 12 hours. That shortcut uses the shift’s local start day. People with past entries remain selectable after deactivation. The job and phase lists include archived records with `id`, `name` and `active`. Disabling a link preserves its historical entries.
+
+The maximum report period is 366 calendar days. Supply each ID once as a positive decimal integer. Unknown keys, duplicate parameters, blank or malformed IDs return 400. An unavailable worker, job or phase returns 404. Both JSON reports return `summary.worker` (null for all crew), `entry_count`, `distinct_workers`, `open_count` and `total_hours`. Only `open_count` includes unfinished time. A worker in several phase rows counts once in the summary.
 
 Detail pages sort by descending start instant and entry ID. Each entry includes worker ID and name, `local_times`, `elapsed_hours` and `can_revise`. Pass `next_before` as `before` with unchanged filters until null. If the anchor was voided or no longer matches, 400 `invalid_before` means restart from page one. Each page takes a fresh snapshot. The totals and summary cover the entire selected period in that snapshot.
 
-CSV downloads rerun the full filtered query, escape formula-like text and append stable `Job ID` and `Phase ID` columns after `Time zone`. Only the detail page accepts `before`. The maximum is 10,000 grouped rows in JSON or CSV and 10,000 completed entries in an individual CSV. Larger results return 400 `report_too_large` before sending partial data. Narrow the period or select one worker.
+The [totals and entry CSVs](../orenclocks/http/exports.py) rerun the full filtered query across all pages, escape formula-like text and append stable `Job ID` and `Phase ID` columns after `Time zone`. Filenames include the selected IDs and dates. The totals CSV accepts any combination of optional filters. The entries CSV requires a worker or job and otherwise returns 400 `invalid_worker_id`. Only the JSON detail page accepts `before`.
+
+Daily attendance uses the same nonvoided entries and period. It includes matching open entries in the count, returns null for `last_out` while one is open and sums elapsed time on closed entries only. The CSV leaves an open last-out field blank. No matching work means no row. Gaps between entries add no time. An overnight entry belongs to the local date on which it started. See [attendance tests](../tests/test_attendance.py).
+
+Grouped reports allow up to 10,000 rows in JSON or CSV. A detailed CSV can contain up to 10,000 completed entries. Larger results return 400 `report_too_large` before sending partial data. Narrow the dates or add a filter. See [report filter tests](../tests/test_report_filters.py).
 
 History filters on the **event timestamp** using the same local date convention. For example, a Friday correction to a Monday shift appears in Friday's History. The corrected hours appear in Monday's report if the start is still on Monday. A worker filter selects the person whose time changed. Use `kind=all` (default), `time` or `setup`. Only admins can request setup. Supervisors see events about people who currently have the worker role, including inactive workers. Entry history spans all dates. It follows corrections in either direction from the requested version. Switching phase starts a separate entry.
 
@@ -139,15 +149,42 @@ A reason is required and limited to 500 characters. Completed entries must end a
 | Resource | Methods | Fields |
 | --- | --- | --- |
 | `/api/admin/organization` | GET, PATCH | Change `name` or IANA `timezone` with `expected` values |
-| `/api/admin/users` | GET, POST | `username, display_name, role, password`. Creation returns 201 and requires password change at sign-in |
-| `/api/admin/users/{id}` | PATCH | Display name, role, temporary password for another user or `active`. Use `/api/change-password` for your own account |
-| `/api/admin/jobs` and `/api/admin/phases` | GET, POST | `name`. Creation returns 201 |
-| `/api/admin/jobs/{id}` and `/api/admin/phases/{id}` | PATCH | Name or active flag |
-| `/api/admin/job-phases` | GET, PUT | `job_id, phase_id, active`. Enable or disable a pair |
+| `/api/admin/users` | GET, POST | List accounts or create one with `username, display_name, role, password` and optional `email`. Creation returns 201 |
+| `/api/admin/users/{id}` | PATCH | `display_name`, `role`, `active`, `email` or a temporary `password` for another user |
+| `/api/admin/jobs` | GET, POST | List jobs or create one with `name` and optional `job_number`, `site_address`. Creation returns 201 |
+| `/api/admin/phases` | GET, POST | List phases or create one with `name` and optional `code`. Creation returns 201 |
+| `/api/admin/jobs/{id}` and `/api/admin/phases/{id}` | PATCH | Any creation field for that item, or `active` to archive or restore it |
+| `/api/admin/jobs/import/preview` | POST | Parse `csv` text without changing data or reserving names. Requires admin access and CSRF, with no action receipt |
+| `/api/admin/jobs/import` | POST | Validate `csv` again and create the full batch with one idempotency key. Returns 201 with the count in `created` |
+| `/api/admin/job-phases` | GET, PUT | List links or set `job_id, phase_id, active` for one pair |
+| `/api/admin/jobs/{id}/phases` | PUT | Replace allowed phases with `phase_ids` and the original `expected_phase_ids`. Returns the job summary and saved selection |
+| `/api/admin/jobs/{id}/duplicate` | POST | Supply a new `name` and optional `job_number`, `site_address`. Returns 201 with the new job summary and copied selection |
 
 Names are 1–100 characters after trimming. Usernames use 3–64 letters, digits, dots, underscores or hyphens. Passwords use 12–128 characters and scrypt hashes. Roles are `worker`, `manager` and `admin`. PATCH needs at least one permitted field. No API returns password hashes.
 
-For an organization PATCH send only the edited fields and their original values in `expected`. A rename can send `{"name":"Grove","expected":{"name":"Cedar Workshop"}}`. An unrelated time-zone change is preserved. Missing or malformed expectations return 400. If any supplied original no longer matches the locked row, the server changes nothing and stores 409 `stale_settings`. Refresh Setup before starting a new action. Existing receipts from older versions can still replay.
+#### Settings
+
+For an organization PATCH send only the edited fields and their original values in `expected`. A rename can send `{"name":"Grove","expected":{"name":"Cedar Workshop"}}`. An unrelated time-zone change is preserved. Missing or malformed expectations return 400. If any supplied original no longer matches the locked row, the server changes nothing and stores 409 `stale_settings`. Refresh Settings before starting a new action. Existing receipts from older versions can still replay.
+
+#### Team
+
+The [directory](../orenclocks/repositories/management.py) lists `id`, `username`, `display_name`, `email`, `role`, `active`, `must_change_password`, `open_shift` and `has_entries`. The last two flags distinguish a current nonvoided shift from any history, including voids. Use `/api/change-password` for your own password. **Copy invitation** includes the sign-in address, username and instructions for the current password state. The administrator sends it and shares any temporary password separately.
+
+Administrators can optionally record a team member's email for reference. Sign-in uses the username. Orenclocks sends no email. Supply one ASCII address up to 254 characters, omit it on PATCH to preserve it, or send null or an empty string to clear it. Invalid input returns 422 `invalid_email`. Only the administrator directory returns the email address. Write responses and saved receipts omit it. History records an `email_changed` flag. See [Team tests](../tests/test_team_admin.py).
+
+#### Jobs and phases
+
+Job numbers and phase codes accept up to 40 characters each. Site addresses accept up to 250. These fields use trimmed, printable single-line text. Omit a field on PATCH to preserve it, or send null or a blank string to clear it. Job numbers and phase codes are each unique within the organization ignoring case, including archived items. A duplicate name, number or code returns 409 `name_taken`. Only the administrator jobs list returns a saved site address. The import preview shows addresses from the uploaded file. History can show numbers, codes and an `address_changed` flag.
+
+Use the [CSV template](../orenclocks/static/jobs-template.csv) with 1–50 single-line records. The three headings and their order must match. Each row requires a name and two optional values. Use UTF-8 and keep the complete JSON request within 32 KiB. Preview checks the file format. Saving checks uniqueness in PostgreSQL, including archived jobs. One duplicate returns a replayable 409 with the row number and rolls back the batch. Jobs start with no assigned phases. See [import tests](../tests/test_job_import.py).
+
+**Save phases** sends two lists of distinct positive IDs. For example, `{"expected_phase_ids":[2,5],"phase_ids":[5,7]}` removes phase 2, keeps 5 and adds 7. The [service](../orenclocks/services/job_admin.py) locks the job and relevant phases, then compares the expected set with the currently enabled links to active phases. A mismatch saves 409 `stale_job_phases` without changing any links. Refresh and review before submitting a new action. Selecting an archived phase returns 409 `inactive_pair` if the expected set matches. Unknown IDs return 404.
+
+An empty selection removes all active choices. Links to archived phases survive a checklist save and can become available again on restore. Both the checklist and single-link API require active jobs and phases. Restore an archived record before editing its links. Archiving a job or phase preserves earlier entries and allows an open shift to end.
+
+**Duplicate** creates an active job using the source's enabled links to active phases at the time of the operation. The source may be archived. Time entries, job number and site address stay with the original. New details come from the request.
+
+Both operations return `job` with `id`, `name` and `active`, plus sorted `phase_ids`. Each changed link records a `job_phase.set` event. Duplication also records `jobs.create`. All writes, events and the receipt commit together. A failed audit rolls back the entire action. See [job transaction tests](../tests/test_job_admin.py).
 
 ## Retries and failure behavior
 
@@ -194,9 +231,9 @@ Reports use `start=YYYY-MM-DD&end=YYYY-MM-DD` with an exclusive end. Convert eac
 | Table | Responsibility and constraints |
 | --- | --- |
 | `organizations` | One row enforced by a generated unique constant. Owner-selected name and time zone |
-| `users` | Organization-qualified identity, unique normalized login, constrained role, active and mandatory password-change flags |
+| `users` | Organization-qualified identity, unique normalized login, optional contact email, constrained role, active and mandatory password-change flags |
 | `sessions` and `login_attempts` | Hashed opaque session tokens, last activity, expiry and per-login failure counters |
-| `jobs` and `phases` | Organization-scoped names and active flags |
+| `jobs` and `phases` | Organization-scoped names, active flags and optional site address on jobs. [Migration 007](../migrations/007_admin_directory.sql) adds unique indexes for non-null job numbers and phase codes |
 | `job_phases` | Composite key and foreign keys restrict combinations to one organization |
 | `time_entries` | Qualified worker and pair foreign keys, UTC instants, positive duration, optional void and replacement link |
 | `audit_events` | Actor, target, before and after values, timestamp and reason. Trigger rejects updates, deletes and truncation |
@@ -216,4 +253,4 @@ A remote installation needs a trusted TLS edge preserving the external Host and 
 
 Sessions expire after 15 minutes without authenticated requests or 14 days from sign-in, whichever comes first. The browser separately locks after 15 minutes without user input. Sign-in and current-password checks share a limit of ten failures per username in a 15-minute window. Apply additional rate limits at the edge. Restrict database ownership and backup access. The audit trigger protects application history from ordinary edits. A database owner can change the schema.
 
-Out of scope for this release are multi-organization hosting, payroll approvals and locks, third-party exports, location enforcement, automatic offline synchronization and old-client compatibility. It is a fresh installation with its own API. It does not import another system's accounts, sessions, time records or identifiers.
+Out of scope for this release are multi-organization hosting, payroll approvals and locks, third-party exports, location enforcement, automatic offline synchronization and old-client compatibility. It is a fresh installation with its own API. CSV import accepts job names, numbers and addresses. Accounts, sessions, time records and internal database IDs stay specific to each installation.
