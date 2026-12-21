@@ -216,6 +216,15 @@ nav a:hover, nav [aria-current] { border-color: var(--ink); }
 #on-clock strong { font-size: 1.23rem; }
 #off-clock li { color: var(--muted); min-height: 4.2rem; padding-block: .65rem; }
 #setup, #reports, #audit { gap: 1.6rem; }
+#users .row { flex-wrap: wrap; row-gap: .25rem; }
+#users .row > span { flex: 1 1 15rem; }
+#users .actions { max-width: 100%; }
+#users .invitation { flex-basis: 100%; padding-bottom: .5rem; }
+#users textarea { display: block; width: 100%; margin-top: .5rem; padding: .75rem;
+  font: inherit; color: var(--ink); background: var(--face); border: 1px solid var(--ink); resize: vertical; }
+@media (max-width: 40rem) {
+  #users .actions { flex-basis: 100%; justify-content: start; }
+}
 #period, #audit-period { padding-block: 1.25rem 0; }
 #period label:first-child { flex-grow: 2; }
 #report-summary { border-top: 1px solid var(--rule); padding-top: 1.4rem; }

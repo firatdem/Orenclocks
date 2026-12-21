@@ -1,6 +1,6 @@
 # Maintainer release checklist
 
-The current candidate is `v0.4.0-rc.2`. A GitHub release, billing changes and deployment each require separate owner approval.
+The current candidate is `v0.4.0-rc.3`. A GitHub release, billing changes and deployment each require separate owner approval.
 
 ## Verify the candidate
 
@@ -12,7 +12,7 @@ The current candidate is `v0.4.0-rc.2`. A GitHub release, billing changes and de
 
 ## Pin both installation paths
 
-1. Use the new tag in the README, agent prompt and operator guide. Link to the version-specific commit file on `main`, for example [v0.4.0-rc.2.txt](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.2.txt). Keep the two copies of the prompt identical. Require a check of both the tag and checkout before running code.
+1. Use the new tag in the README, agent prompt and operator guide. Link to the version-specific commit file on `main`, for example [v0.4.0-rc.3.txt](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.3.txt). Keep the two copies of the prompt identical. Require a check of both the tag and checkout before running code.
 2. Tag the candidate commit. A commit cannot contain its own ID, so add `docs/revisions/TAG.txt` in a follow-up documentation commit on `main`. Write only the full output of `git rev-parse 'refs/tags/TAG^{commit}'` and a newline. Put the same ID directly in both public prompts and the manual instructions. Keep previous commit files intact.
 3. Compare the tag, checkout, commit file and public prompts. Check the tagged guides for outdated visibility or access instructions. After approval, push the branch and tag atomically. Repeat the check with a public clone and fetch the commit file anonymously before testing the installation.
 

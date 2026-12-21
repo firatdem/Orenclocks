@@ -18,6 +18,47 @@ function item(label, control) {
   return li;
 }
 
+function invitationButton(username) {
+  const copy = button("Copy invitation", async () => {
+    // Keep form values and the current page's path, query and fragment out of the invitation.
+    const message = [
+      "Welcome to the team!",
+      "Time clock: " + location.origin + "/",
+      "Username: " + username,
+      "",
+      "I'll share your temporary password separately. Change it at first sign-in, then sign back in."
+    ].join("\n");
+    const users = $("users");
+    users.querySelector(".invitation")?.remove();
+    const result = element("div", undefined, "invitation subtle");
+    result.setAttribute("role", "status");
+    copy.closest("li").append(result);
+
+    // Only one clipboard write can be pending for the team list at a time.
+    const buttons = users.querySelectorAll(".copy-invitation");
+    for (const control of buttons) control.disabled = true;
+    try {
+      await navigator.clipboard.writeText(message);
+      result.textContent = "Invitation copied for " + username + ". Share the temporary password separately.";
+    } catch {
+      if (!result.isConnected || $("setup").hidden) return;
+      const field = element("textarea");
+      field.readOnly = true;
+      field.rows = 8;
+      field.setAttribute("aria-label", "Invitation for " + username);
+      field.value = message;
+      result.append("Automatic copy failed. Copy this invitation manually for " + username + ".", field);
+      field.focus();
+      field.select();
+    } finally {
+      for (const control of buttons) control.disabled = false;
+    }
+  });
+  copy.classList.add("copy-invitation");
+  copy.setAttribute("aria-description", "For " + username);
+  return copy;
+}
+
 // Advance a calendar label independently of either the device or organization
 // offset. Only the server resolves the date and time of a shift.
 function nextDate(date) {
@@ -314,6 +355,8 @@ export function management({ get, write, reload, run }) {
     $("organization").elements.name.value = user.organization;
     zone.setCustomValidity("");
     $("organization").elements.timezone.value = user.timezone;
+    $("local-invitation").hidden = location.protocol === "https:" &&
+      !/(^|\.)localhost\.?$|^127(?:\.\d+){3}$|^\[::1\]$/.test(location.hostname);
     for (const [kind, records] of Object.entries({ jobs, phases, users })) {
       $(kind).replaceChildren(...records.map(row => {
         const role = row.role === "manager" ? "Supervisor" : row.role;
@@ -322,6 +365,7 @@ export function management({ get, write, reload, run }) {
         const action = row.active ? "Disable" : "Enable";
         const controls = element("div", undefined, "actions");
         if (kind === "users") {
+          if (row.active && !self) controls.append(invitationButton(row.username));
           controls.append(button("Edit", () => editUser(row, self)));
         } else {
           controls.append(button("Rename", () => {

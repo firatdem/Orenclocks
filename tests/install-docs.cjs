@@ -9,6 +9,7 @@ const read = file => fs.readFileSync(path.join(root, file), "utf8").replaceAll("
 const readme = read("README.md");
 const guide = read("docs/deployment.md");
 const agents = read("AGENTS.md");
+const prompt = doc => doc.split("```text\n")[1].split("\n```")[0];
 
 test("preflight accounts for stopped projects and persistent data", () => {
   for (const doc of [readme, guide, agents]) assert.match(doc, /docker compose ls --all/);
@@ -17,7 +18,6 @@ test("preflight accounts for stopped projects and persistent data", () => {
 });
 
 test("manual and agent instructions verify the same candidate before setup", () => {
-  const prompt = doc => doc.split("```text\n")[1].split("\n```")[0];
   const message = prompt(readme);
   assert.equal(message, prompt(read("docs/operator-prompt.md")));
   const tag = read("CHANGELOG.md").match(/^## (v\S+)/m)[1];
@@ -36,5 +36,14 @@ test("manual and agent instructions verify the same candidate before setup", () 
     assert.ok(doc.includes(`refs/tags/${tag}^{commit}`));
     assert.ok(doc.includes("git rev-parse HEAD"));
     assert.ok(doc.includes(expected));
+  }
+});
+
+test("agent handoff covers invitations and separate temporary passwords", () => {
+  assert.match(readme, /^## Invite a team member$/m);
+  assert.ok(agents.includes("README.md#invite-a-team-member"));
+  for (const doc of [prompt(readme), agents, guide]) {
+    assert.match(doc, /Copy invitation/);
+    assert.match(doc, /temporary passwords? separate/i);
   }
 });
