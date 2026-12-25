@@ -7,7 +7,7 @@ RUN tar xzf gosu.tar.gz --strip-components=1 && \
     CGO_ENABLED=0 go build -mod=readonly -trimpath -o /gosu .
 
 # Retain the PostgreSQL major version and Debian family on existing volumes.
-FROM postgres:17-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85 AS database
+FROM postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8 AS database
 COPY --from=gosu /gosu /usr/local/bin/gosu
 COPY --from=gosu /src/LICENSE /usr/local/share/doc/gosu/LICENSE
 RUN set -eu; gosu postgres true; apt-get update; \
