@@ -6,5 +6,5 @@
     "browser:install": "playwright install chromium"
   },
   "engines": { "node": ">=22" },
-  "devDependencies": { "playwright": "1.62.1" }
+  "devDependencies": { "playwright": "1.66.1" }
 }
