@@ -110,9 +110,8 @@ Give this prompt to a coding agent with terminal and Docker access on the comput
 
 ```text
 Install tag v0.4.0-rc.5 of https://github.com/firatdem/Orenclocks locally.
-Before running project code, verify the tag and HEAD against the full commit at
-https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.5.txt
-Stop if unavailable or different.
+Before running project code, verify that the tag and HEAD both resolve to
+3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a. Stop if either differs.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 Show me how to use Copy invitation and share temporary passwords separately.
@@ -124,7 +123,7 @@ The agent handles the setup commands. You enter the first administrator details 
 
 Start in a persistent directory on the computer that will run Orenclocks. Use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. [Check the host](docs/deployment.md#inspect-before-changing-anything) first. Run `docker compose ls --all` to include stopped installations. For an existing installation, follow the [upgrade guide](docs/deployment.md#upgrade-and-rollback).
 
-For a new installation, clone the candidate below. The last two commands must each print the [published commit for v0.4.0-rc.5](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.5.txt). Stop if the reference is missing or either value differs.
+For a new installation, clone the candidate below. The last two commands must each print [`3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a`](docs/revisions/v0.4.0-rc.5.txt). Stop if the reference is missing or either value differs.
 
 ```sh
 git clone --no-checkout https://github.com/firatdem/Orenclocks.git

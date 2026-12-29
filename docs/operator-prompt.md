@@ -6,9 +6,8 @@ Give this prompt to a coding agent with terminal access on the target computer. 
 
 ```text
 Install tag v0.4.0-rc.5 of https://github.com/firatdem/Orenclocks locally.
-Before running project code, verify the tag and HEAD against the full commit at
-https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.5.txt
-Stop if unavailable or different.
+Before running project code, verify that the tag and HEAD both resolve to
+3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a. Stop if either differs.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 Show me how to use Copy invitation and share temporary passwords separately.
@@ -25,8 +24,8 @@ Use this prompt with an agent that can work on the intended server. Decide [how 
 ```text
 Help me set up Orenclocks for my crew from https://github.com/firatdem/Orenclocks.
 Use tag v0.4.0-rc.5. Before running project code, verify the tag and HEAD against
-https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.5.txt
-Stop if unavailable or different. Follow AGENTS.md and docs/deployment.md.
+3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a. Stop if either differs.
+Follow AGENTS.md and docs/deployment.md.
 Confirm the host and whether phones use office Wi-Fi, a VPN or public HTTPS.
 Inspect first. Explain missing inputs, costs, downtime and exposure. Wait for
 my approval before deployment or public, paid or destructive actions.
