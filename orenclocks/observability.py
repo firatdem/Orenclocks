@@ -75,6 +75,7 @@ _ERRORS = {
     "rate_limited",
     "self_lockout",
     "stale_entry",
+    "stale_overtime",
     "timezone_changed",
     "unauthorized",
     "unchanged_entry",

@@ -230,6 +230,34 @@ Preview checks formatting. It cannot reserve names while the admin reviews them.
 
 The gap between first in and last out can include breaks. Group matching entries by worker and local start date, sum elapsed time on completed entries and mark the day open while a matching entry remains open. This keeps phase changes visible in costing and counts the same work once in attendance. Days with no matching entries say nothing about scheduled work or absence.
 
-Crew flags shifts open for 12 hours at the last refresh. This threshold is a review aid. An automatic clock-out would invent an end time. The shortcut selects the start day even when a shift crosses a month boundary. A legitimate long shift can still trigger the reminder. Revisit the threshold if teams need different review intervals or splitting overnight work becomes a requirement.
+Crew flags shifts open for 12 hours at the last refresh. This threshold is a review aid. The shortcut selects the start day even when a shift crosses a month boundary. A legitimate long shift can still trigger the reminder. Revisit the threshold if teams need different review intervals or splitting overnight work becomes a requirement.
 
 [Crew](../orenclocks/static/crew.js) · [Attendance tests](../tests/test_attendance.py) · [Three-role workflow](../tests/test_supervised_clock.py) · [Month boundary check](../tests/browser.cjs)
+
+## 31. A scheduled clock-out is an estimate
+
+A forgotten punch can leave a worker on yesterday's job. A universal midnight stop would interrupt real night shifts. Each job can instead have an optional local cutoff. A supervisor can change it in Crew. Capture the next occurrence as a UTC instant on clock-in and carry it through phase changes on that job. A later settings change cannot shorten an open shift.
+
+The container runs a timer. Worker row locks and a conditional update let multiple processes share the work. A late punch can resolve an overdue shift before the timer runs. The estimate and audit event commit together. The timer can run late during downtime. A scheduled end still needs a person to verify it, even when it happens to be accurate. Revisit a separate scheduler if request-driven hosting or a large backlog makes timing unreliable.
+
+Test the exact boundary, lost replies, disabled rules, both sides of a repeated hour, skipped minutes, a locked worker and audit failure. Confirm that an unchanged end can be verified with a reason.
+
+[Deadline and audit](../orenclocks/services/auto_close.py) · [Timer](../orenclocks/runtime.py) · [Punch path](../orenclocks/services/clock.py) · [Tests](../tests/test_auto_close.py)
+
+## 32. Approve the hours a supervisor actually reviewed
+
+Truncating a ten-hour day to eight would understate job costs. On flagged jobs, allocate elapsed time across phases in start order before applying any phase filter. Keep all ten hours. Show eight standard hours and two for review. A supervisor can correct an entry or approve the excess for that worker, job and local start day. This threshold cannot model a weekly rule or a combined limit across jobs. Revisit it if either becomes a requirement.
+
+Approval checks the full set of entry IDs, permissions, time zone, closed shifts and verified ends under lock. Completed entries are immutable apart from voiding and replacement. An entry change removes the current approval in the same transaction. Even a small correction can require another review. The earlier decision remains in History. This avoids locking a whole period and keeps the correction path available.
+
+Test two reviewers competing, a lost response, corrections that roll back, a phase filter and an approval replay after an edit. The replay must leave the changed day unapproved.
+
+[Approval](../orenclocks/services/overtime.py) · [Database rules](../migrations/008_job_time_rules.sql) · [Concurrent review](../tests/test_overtime.py) · [Attendance and CSV](../tests/test_daily_review.py) · [Browser flow](../tests/browser.cjs)
+
+## 33. Package the database setup script
+
+A private checkout can make a host-mounted SQL file unreadable to PostgreSQL. The database directory then exists even though the app role was never created. Retrying startup skips initialization. Package the SQL with read permissions in the database image and set read permissions on the application files inside the image. The operator keeps the original host permissions. The SQL reads its password from the container environment at first startup.
+
+This requires an image rebuild for changes to initialization. Existing installations still use migrations. Test a fresh checkout with a restrictive umask, a restart and an isolated restore. Revisit if the database image is distributed separately or a host needs custom initialization.
+
+[Image build](../Dockerfile) · [SQL](../ops/init.sql) · [Packaging checks](../tests/install-docs.cjs)

@@ -1,5 +1,30 @@
 # Verification record
 
+## v0.4.0-rc.5
+
+The [candidate commit](https://github.com/firatdem/Orenclocks/commit/3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a) was tested on disposable systems with fictional data. The [quick start](../README.md#quick-start) and [both agent prompts](operator-prompt.md) select the [same revision](revisions/v0.4.0-rc.5.txt).
+
+| Check | Evidence |
+| --- | --- |
+| Clean archive | Both Ruff checks passed. `python3 ops/clock.py test` passed 242 tests and two subtests. Gunicorn passed both health checks and closed two scheduled shifts with one audit event each. |
+| Browser and guides | 32 Chrome tests using local API fixtures and four installation checks passed after a locked npm install. They include a mobile cutoff edit, a conflicting save, a verified end time and overtime approval. |
+| Fresh Compose setup | A restrictive checkout left `ops/init.sql` readable only by the host owner. The packaged script initialized PostgreSQL. A simulated owner created the first admin in a private terminal. All three roles signed in over loopback, temporary passwords were replaced and all three CSVs were checked. A lost clock-in reply replayed after another session closed the shift. |
+| Review and recovery | A supervisor set a 6 p.m. cutoff and approved two hours of a ten-hour day. Restart preserved the cutoff, recorded hours and decision. The isolated restore passed schema checks and retained six entries, one approval, 21 audit events and 16 receipts. |
+| Upgrade and rollback | An rc.4 fixture retained an open shift across migration 008. A supervisor closed it on rc.5. A separate recovery using the rc.4 backup and checkout retained the open shift and the original three- and five-hour phase totals. See [rollback instructions](deployment.md#upgrade-and-rollback). |
+
+The local checks used Docker Engine 29.10.2, Compose 5.8.1, PostgreSQL 17, Flask 3.1.3, Gunicorn 27.0.1, psycopg 3.3.10 and Node 24. The test harness simulated the owner and ran the commands directly. No external coding agent, public HTTPS endpoint, VPN, physical crew phone or unattended backup schedule was tested.
+
+### RC5 image scan
+
+Trivy 0.77.0 checked the local Linux amd64 images using its vulnerability database dated 2026-12-29. Counts are package matches. Both the fresh build and the upgrade build returned these counts.
+
+| Fresh image | High | Critical | With a listed fix |
+| --- | ---: | ---: | ---: |
+| App `3c97fe180c2d` | 53 | 0 | 0 |
+| PostgreSQL `ccd62d795019` | 102 | 3 | 0 |
+
+The database matches marked critical were SQLite CVE-2025-7458, libxml2 CVE-2026-6653 and zlib CVE-2023-45853. The scan does not determine whether these operations are reachable from Orenclocks. Review the [earlier assessment](#container-findings), rebuild and rescan on the target host, and assess the open findings before using real employee data or offering internet access.
+
 ## v0.4.0-rc.4
 
 The checks for [`9db37a2`](https://github.com/firatdem/Orenclocks/commit/9db37a28fdb06b55783d446ff6dc741728e00852) used disposable PostgreSQL databases and fictional accounts. The browser suite uses local API fixtures. The [maintainer checklist](release.md) covers clean builds, install verification and recovery.

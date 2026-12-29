@@ -120,10 +120,7 @@
             <p id="crew-summary"></p>
             <p class="subtle" id="checked"></p>
           </div>
-          <div class="line">
-            <button id="crew-report" class="quiet" hidden>Job hours</button>
-            <button id="add-phase" class="outline" aria-haspopup="dialog">Add phase</button>
-          </div>
+          <button id="add-phase" class="outline" aria-haspopup="dialog">Add phase</button>
         </div>
         <div id="job-filter" role="group" aria-label="Filter crew by job">
           <button id="all-jobs" aria-pressed="true">All jobs</button>
@@ -133,6 +130,10 @@
               stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>
             Find job
           </button>
+        </div>
+        <div class="line" id="crew-job-tools" hidden>
+          <button id="crew-report" class="quiet">Job hours</button>
+          <button id="crew-cutoff" class="quiet" aria-haspopup="dialog" hidden>Daily cutoff</button>
         </div>
         <p id="crew-review" role="status" hidden></p>
         <div class="columns board-lists">
@@ -183,6 +184,7 @@
         </div>
         <p class="subtle" id="bounds"></p>
         <p class="subtle">Hours include completed, nonvoided entries that started in this period. Downloads use the latest matching records. Choose a worker or job to download individual entries.</p>
+        <section id="overtime" class="card" aria-label="Overtime review" hidden></section>
         <section class="card stack" id="attendance" aria-label="Daily attendance" hidden>
           <div class="row pad report-actions">
             <h2 tabindex="-1" id="days-heading">Daily attendance</h2>
@@ -310,7 +312,7 @@
             <label>Job list<input type="file" accept=".csv,text/csv" required id="import-file"></label>
             <p id="import-message" role="status"></p>
             <ol id="import-rows" hidden></ol>
-            <p class="subtle">A duplicate name or job number stops the entire import. Existing jobs stay unchanged. Choose phases for new jobs before the crew clocks in.</p>
+            <p class="subtle">A duplicate name or job number stops the entire import. Existing jobs stay unchanged. Both job rules start off. Choose phases for new jobs before the crew clocks in.</p>
             <div class="line">
               <button class="primary" id="import-submit">Preview jobs</button>
               <button type="button" class="quiet" id="import-cancel">Cancel</button>
@@ -325,6 +327,19 @@
             <label>Job number (optional)<input name="job_number" maxlength="40"></label>
             <label>Site address (optional)<input name="site_address" maxlength="250"></label>
             <label>Phase code (optional)<input name="code" maxlength="40"></label>
+            <fieldset id="job-rules" hidden disabled>
+              <legend>Job rules</legend>
+              <label><input type="checkbox" name="review_after_8h" aria-describedby="job-review-help">
+                Flag hours over 8 for review</label>
+              <p id="job-review-help" class="subtle">Daily attendance separates each person’s hours over 8 on this job, including past dates. Totals stay the same. Supervisors can correct hours or approve overtime in Reports.</p>
+              <label class="cutoff-toggle"><input type="checkbox" name="auto_close_enabled" aria-describedby="job-cutoff-help">
+                Enable daily cutoff</label>
+              <label class="cutoff-time" hidden>Cutoff time
+                <input type="time" name="auto_close_time" value="00:00" required disabled aria-describedby="job-cutoff-help">
+                <span class="subtle cutoff-zone"></span>
+              </label>
+              <p id="job-cutoff-help" class="subtle">For future clock-ins only, a shift still open at the next cutoff ends with an estimated clock-out.</p>
+            </fieldset>
             <div class="line">
               <button class="primary" id="item-submit">Save</button>
               <button type="button" class="quiet" id="item-cancel">Cancel</button>
@@ -409,6 +424,27 @@
       <div class="line">
         <button type="submit" class="primary" id="phase-confirm" disabled>Add phase</button>
         <button type="button" class="quiet" id="phase-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="crew-cutoff-dialog" aria-labelledby="crew-cutoff-title" aria-describedby="crew-cutoff-job">
+    <form id="crew-cutoff-form" class="pad stack" method="post" autocomplete="off">
+      <div>
+        <h2 id="crew-cutoff-title">Daily cutoff</h2>
+        <p id="crew-cutoff-job"></p>
+      </div>
+      <div>
+        <label class="cutoff-toggle"><input type="checkbox" name="auto_close_enabled" aria-describedby="crew-cutoff-help">
+          Enable daily cutoff</label>
+        <label class="cutoff-time" hidden>Cutoff time
+          <input type="time" name="auto_close_time" value="00:00" required disabled aria-describedby="crew-cutoff-help">
+          <span class="subtle cutoff-zone"></span>
+        </label>
+        <p id="crew-cutoff-help" class="subtle">For future clock-ins only, a shift still open at the next cutoff ends with an estimated clock-out.</p>
+      </div>
+      <div class="line">
+        <button type="submit" class="primary" id="cutoff-save">Save cutoff</button>
+        <button type="button" class="quiet" id="cutoff-cancel">Cancel</button>
       </div>
     </form>
   </dialog>

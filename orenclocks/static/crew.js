@@ -1,8 +1,13 @@
 import { byId as $, button, element, jobPicker, options, workerLabel } from "./ui.js";
+import { cutoffEditor } from "./jobs.js";
 
 export function crewBoard({ get, write, run, onSubmit, openReport }) {
   const staffed = new Map();
   const working = [];
+  const cutoffs = new Map();
+  const cutoffButton = $("crew-cutoff"), cutoffDialog = $("crew-cutoff-dialog");
+  const cutoffForm = $("crew-cutoff-form");
+  let cutoffZone;
   let selected = null;
 
   // A filtered job can have an open shift even when it no longer permits new ones.
@@ -23,6 +28,28 @@ export function crewBoard({ get, write, run, onSubmit, openReport }) {
   $("phase-cancel").onclick = () => $("crew-phase").close();
   $("crew-cancel").onclick = () => $("crew-punch").close();
   $("crew-punch").onclose = () => $("crew-punch-form").reset();
+
+  cutoffButton.onclick = () => {
+    if (!selected || !cutoffs.has(selected.id)) return;
+    const { id, name } = selected;
+    const current = cutoffs.get(id);
+    $("crew-cutoff-job").textContent = name;
+    const readCutoff = cutoffEditor(cutoffForm, current, cutoffZone);
+    onSubmit("crew-cutoff-form", () => {
+      const next = readCutoff();
+      cutoffDialog.close();
+      if (current === next) return;
+      write("Daily cutoff", "management/jobs/" + id + "/cutoff",
+        { auto_close_time: next, expected_auto_close_time: current }, "PATCH");
+    });
+    cutoffDialog.showModal();
+  };
+  $("cutoff-cancel").onclick = () => cutoffDialog.close();
+  cutoffDialog.onclose = () => {
+    cutoffForm.reset();
+    cutoffForm.onsubmit = null;
+    $("crew-cutoff-job").textContent = "";
+  };
 
   function addPhase({ jobs, phases, job_phases }) {
     const dialog = $("crew-phase");
@@ -103,7 +130,10 @@ export function crewBoard({ get, write, run, onSubmit, openReport }) {
 
   function showWorking() {
     const visible = selected ? working.filter(item => item.job === selected.id) : working;
-    $("crew-report").hidden = !selected;
+    $("crew-job-tools").hidden = !selected;
+    // The roster may also contain archived jobs. Only active jobs have a cutoff record.
+    cutoffButton.hidden = !selected || !cutoffs.has(selected.id);
+    cutoffButton.textContent = "Daily cutoff · " + (cutoffs.get(selected?.id) ?? "Off");
     const long = visible.filter(item => item.long).length;
     $("crew-review").hidden = !long;
     $("crew-review").textContent = long ? "Review · " + long + (long === 1 ? " shift" : " shifts") +
@@ -181,7 +211,10 @@ export function crewBoard({ get, write, run, onSubmit, openReport }) {
   $("job-finder").onclose = clearFinder;
 
   async function board() {
-    const { crew, on_clock, off_clock, server_time, timezone } = await get("board");
+    const { crew, on_clock, off_clock, server_time, timezone, cutoffs: activeJobs = [] } = await get("board");
+    cutoffZone = timezone;
+    cutoffs.clear();
+    for (const job of activeJobs) cutoffs.set(job.job_id, job.auto_close_time);
     const asOf = new Date(server_time);
     const format = new Intl.DateTimeFormat("en-US", {
       timeZone: timezone, month: "short", day: "numeric", hour: "numeric",
@@ -242,6 +275,10 @@ export function crewBoard({ get, write, run, onSubmit, openReport }) {
   board.reset = () => {
     selected = null;
     staffed.clear();
+    cutoffs.clear();
+    cutoffZone = null;
+    $("crew-job-tools").hidden = cutoffButton.hidden = true;
+    cutoffButton.textContent = "Daily cutoff";
     working.length = 0;
     clearFinder();
     $("quick-jobs").replaceChildren();

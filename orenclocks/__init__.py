@@ -30,10 +30,11 @@ def create_app(config=None):
         exports,
         job_admin,
         management,
+        overtime,
         phases,
     )
 
-    for module in (actions, audit, auth, board, clock, exports, job_admin, management, phases):
+    for module in (actions, audit, auth, board, clock, exports, job_admin, management, overtime, phases):
         app.register_blueprint(module.bp)
 
     observability.init_app(app)

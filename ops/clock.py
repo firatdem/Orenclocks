@@ -7,6 +7,7 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.client import HTTPConnection, HTTPException
@@ -21,6 +22,7 @@ TABLES = (
     "jobs", "phases", "job_phases", "time_entries", "audit_events", "action_receipts",
 )
 GENERATION_MIGRATION = "004_recovery_generation.sql"
+RULES_MIGRATION = "008_job_time_rules.sql"
 
 
 def private_file(path):
@@ -221,6 +223,8 @@ def restore(stack, archive):
             ON CONFLICT (singleton) DO UPDATE SET generation = excluded.generation
         """)
     tables = TABLES + ("recovery_state",) if has_generation else TABLES
+    if stack.sql(f"SELECT EXISTS (SELECT FROM public.schema_migrations WHERE name='{RULES_MIGRATION}')") == "t":
+        tables += ("overtime_approvals",)
     for table in tables:
         print(f"{table} rows = {stack.sql(f'SELECT count(*) FROM public.{table}')}")
     return has_generation
@@ -268,8 +272,23 @@ def main():
                 stack("run", "--rm", "--no-deps", "-T", "test")
                 # Exercise the actual non-root Gunicorn image, separate from pytest.
                 stack.app("migrate", service="verify")
+                stack.sql((ROOT / "tests" / "runtime_cutoff.sql").read_text(encoding="utf-8"))
                 stack("up", "-d", "--no-build", "--wait", "--wait-timeout", "90", "verify")
                 print("Gunicorn runtime image passed both HTTP health checks.")
+                for _ in range(12):
+                    result = stack.sql("""
+                        SELECT count(*) = 2 AND count(DISTINCT e.id) = 2
+                        FROM time_entries e JOIN audit_events a
+                          ON a.org_id = e.org_id AND a.entity_id = e.id::text
+                        WHERE e.estimated_end AND e.ended_at = e.auto_close_at
+                          AND e.ended_at <= clock_timestamp() AND a.action = 'system.auto_close'
+                    """)
+                    if result == "t":
+                        break
+                    time.sleep(1)
+                else:
+                    raise SystemExit("Runtime scheduled clock-out verification failed.")
+                print("Gunicorn closed and audited both disposable shifts at their saved cutoffs.")
             else:
                 restore(stack, args.archive)
                 stack("build", "verify")

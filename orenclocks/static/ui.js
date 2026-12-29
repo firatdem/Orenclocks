@@ -56,6 +56,7 @@ export function entryRow(entry, zone, edit, showHistory) {
   info.append(element("strong", entry.job_name + " · " + entry.phase_name),
     element("p", format(start) + " – " + (end ? format(end, !sameDay) : "Open"), "subtle"));
   if (entry.replaces_id) info.append(element("small", "Correction", "subtle"));
+  if (entry.estimated_end) info.append(element("p", "Estimated clock-out", "review-note"));
   const item = element("li", undefined, "row");
   if (entry.voided_at) info.className = "voided";
   const minutes = Math.round((end - start) / 60000);
@@ -63,7 +64,8 @@ export function entryRow(entry, zone, edit, showHistory) {
   const meta = element("div", entry.voided_at ? "Voided" : end ? duration : "Active", "meta");
   if (edit && entry.can_revise) {
     const actions = element("div");
-    actions.append(button("Edit", () => edit(entry)), button("History", () => showHistory(entry.id)));
+    actions.append(button(entry.estimated_end ? "Check end" : "Edit", () => edit(entry)),
+      button("History", () => showHistory(entry.id)));
     meta.append(actions);
   }
   item.append(info, meta);

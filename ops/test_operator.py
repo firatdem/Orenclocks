@@ -182,21 +182,31 @@ class OperatorTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             clock.backup(dump)
 
+    def test_restore_counts_approvals_only_for_archives_with_job_rules(self):
+        archive = self.root / "check.dump"
+        archive.write_bytes(b"fictional archive")
+        for has_rules in (True, False):
+            stack = Mock()
+            stack.sql.side_effect = lambda sql, rules=has_rules: "t" if rules and clock.RULES_MIGRATION in sql else "0"
+            with redirect_stdout(io.StringIO()) as output:
+                clock.restore(stack, archive)
+            self.assertEqual("overtime_approvals rows = 0" in output.getvalue(), has_rules)
+
     def test_restore_detects_pending_migrations_even_after_generation_setup(self):
         migrations = self.root / "migrations"
         migrations.mkdir()
         files = ["001_initial.sql", "002_operator_audit.sql", "003_active_worker.sql",
                  clock.GENERATION_MIGRATION, "005_audit_history.sql", "006_passwords.sql",
-                 "007_admin_directory.sql"]
+                 "007_admin_directory.sql", "008_job_time_rules.sql"]
         for name in files:
             (migrations / name).touch()
         stack = Mock()
-        for earlier in (3, 4, 5, 6):
+        for earlier in (3, 4, 5, 6, 7):
             stack.sql.return_value = "\n".join(files[:earlier])
             self.assertTrue(clock.has_pending_migrations(stack))
         stack.sql.return_value = "\n".join(files)
         self.assertFalse(clock.has_pending_migrations(stack))
-        for history in ("", files[-1], "\n".join(files + ["008_unknown.sql"])):
+        for history in ("", files[-1], "\n".join(files + ["009_unknown.sql"])):
             stack.sql.return_value = history
             with self.assertRaises(SystemExit):
                 clock.has_pending_migrations(stack)

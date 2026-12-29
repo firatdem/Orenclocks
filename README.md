@@ -21,15 +21,23 @@ Orenclocks is an independent, open-source rebuild of that idea.
 
 **Adding someone to your crew?** Open **Team**, create an account and [send an invitation](#invite-a-team-member) through your usual messaging service.
 
-**Trying it on your own computer?** You'll need Git, Python 3.10+ and Docker with Compose. No subscription or AI service is required.
+**Where should it run?** You can host Orenclocks on your own equipment. The app and PostgreSQL run together. No cloud account or AI service is required.
+
+| Who needs access? | What you need |
+| --- | --- |
+| One person trying it out | A computer with Git, Python 3.10+, Docker Compose and internet access for the initial build. [Use the local prompt](#install-with-an-agent) or [install manually](#install-manually). |
+| Phones on the office network | An always-on office computer or server, a name your phones can resolve and a trusted HTTPS address. [Plan a crew installation](docs/operator-prompt.md#crew-installation). |
+| Crews at remote job sites | The same office server reachable through a VPN, or an approved internet-facing HTTPS site. A hosted server is optional. [Review network choices](docs/deployment.md#choose-how-the-crew-connects). |
+
+**Try it on one computer**
 
 1. [Copy the agent prompt](#install-with-an-agent) or [follow the manual steps](#install-manually). Enter the first admin password privately in your terminal.
 2. After verification, open [the local clock](http://127.0.0.1:8000/) on that computer. Use your chosen port if you changed it.
 3. [Try a shift with fictional data](#try-a-shift-with-fictional-data). Check that **Reports** shows separate hours for each phase.
 
-For crew access from phones, [set up HTTPS](docs/deployment.md#production-behind-https) on a host you control. The local trial is reachable only on the installation computer.
+The local trial is reachable only on the installation computer. A link to `localhost` on a phone opens the phone itself. For a crew, use the [crew installation prompt](docs/operator-prompt.md#crew-installation) before inviting anyone.
 
-**[v0.4.0-rc.4](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [image scan results](docs/verification.md#rc4-image-scan) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
+**[v0.4.0-rc.5](CHANGELOG.md) is a release candidate for evaluation.** Review the [deployment checks](docs/deployment.md#acceptance-checks) and [verification record](docs/verification.md) before using real records or exposing a site to the internet. [Report security issues privately](SECURITY.md).
 
 ## Admin controls
 
@@ -39,6 +47,20 @@ For crew access from phones, [set up HTTPS](docs/deployment.md#production-behind
 - In **Team**, filter by role or account status and open **Details** to edit a profile, reset access or review hours. Disabling an account keeps its history. Email is optional and visible only to admins.
 - In **Crew**, use **Job hours** to review a job. For shifts open at least 12 hours, **Review hours** selects the worker and the day the shift started. It leaves the shift open.
 - In **Reports**, combine a worker, job and phase with a date range. Open **Daily attendance** for first in, last out and hours by person and day. Select a job or worker to download individual entries. The [interface guide](docs/interface.md) covers corrections, historical records and CSVs.
+
+### Job rules and time review
+
+Both rules start off. An admin can enable either one in **Jobs → Edit**.
+
+| If a worker… | What the supervisor does |
+| --- | --- |
+| Forgets to clock out | In **Crew**, select the job and open **Daily cutoff**. Set a recurring time such as 6 p.m. or midnight in the organization’s time zone. It applies to future clock-ins. For a shift already open, use **Reports → Edit** to record the verified end. |
+| Has an automatic clock-out | In **Reports**, find **Estimated clock-out** and choose **Check end**. Enter the actual date and time or confirm the estimate. Give a reason and select **Save verified times**. History keeps the original. |
+| Has over eight hours on a flagged job | Check the day's entries in **Reports → Overtime**. Correct inaccurate times or select **Approve OT** when the hours are right. Resolve open shifts and estimated ends first. |
+
+With a 6 p.m. cutoff, a 7 p.m. clock-in runs until the next day's 6 p.m. unless the worker clocks out earlier. A phase change on the same job keeps the original deadline. Leave the cutoff off for work that regularly spans it.
+
+The eight-hour rule applies per person, job and local start date across all phases, including past reports. **Daily attendance** and its CSV show 10 recorded hours as 8 standard and 2 to review. Approval moves those 2 hours to approved OT. All 10 remain in job and phase totals. Supervisors can approve workers' time. Admins can approve another account's time. Changing the underlying entries reopens review. [See a complete example](docs/interface.md#review-a-day).
 
 ## Invite a team member
 
@@ -59,7 +81,7 @@ Sign in as an admin at the [HTTPS address](docs/deployment.md#production-behind-
 - **Time corrections** let supervisors add, correct or void time for workers only. An administrator handles adjustments for supervisors and administrators. Check the worker number, pick dates and times in the organization's zone and give a reason. The original entry stays in the audit history.
 - **Admins** create jobs, manage assignments and accounts, and can clock other team members in or out. Close or correct any open shift before disabling an account.
 
-**Upgrading?** This build requires [migration 007](docs/deployment.md#upgrade-and-rollback). Verify a backup before upgrading. If you are also applying migration 006, everyone will need to sign in again. The [request log guide](docs/deployment.md#request-logs) explains how to trace a server error. Refresh open tabs after the upgrade.
+**Upgrading?** This candidate requires [migration 008](docs/deployment.md#upgrade-and-rollback). Verify a backup before upgrading. If you are also applying migration 006, everyone will need to sign in again. The [request log guide](docs/deployment.md#request-logs) explains how to trace a server error. Refresh open tabs after the upgrade.
 
 ## What happens during a shift
 
@@ -80,16 +102,16 @@ Follow [one clock-in](docs/specification.md#one-clock-in) from the browser throu
 | [A phone loses the morning reply](tests/test_clock.py#L66-L103) | After another device clocks out at 4 p.m., a 4:05 retry of the morning key returns the original receipt. The worker stays clocked out. A saved business rejection also survives a retry. |
 | [An audit write fails mid-switch](tests/test_clock.py#L236-L251) | PostgreSQL rolls back both time changes, the audit events and the receipt together. The original entry remains open. |
 
-The [engineering quick reference](docs/engineering-quick-reference.md) links to all [24 decisions](docs/decisions.md), including the trade-offs and conditions that would change them.
+The [engineering quick reference](docs/engineering-quick-reference.md) links to the [decision records](docs/decisions.md), including the trade-offs and conditions that would change them.
 
 ## Install with an agent
 
-Give this prompt to a coding agent with terminal access on the computer where you want to run Orenclocks. The agent and manual paths use the same [operator commands](docs/deployment.md).
+Give this prompt to a coding agent with terminal and Docker access on the computer that will keep running Orenclocks. An agent working in a temporary cloud workspace would install it there. The agent and manual paths use the same [operator commands](docs/deployment.md).
 
 ```text
-Install tag v0.4.0-rc.4 of https://github.com/firatdem/Orenclocks locally.
+Install tag v0.4.0-rc.5 of https://github.com/firatdem/Orenclocks locally.
 Before running project code, verify that the tag and HEAD both resolve to
-9db37a28fdb06b55783d446ff6dc741728e00852. Stop if either differs.
+3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a. Stop if either differs.
 Follow AGENTS.md and docs/deployment.md. Keep it on loopback, preserve existing
 data and let me enter my admin credentials privately. Verify it and give me the URL.
 Show me how to use Copy invitation and share temporary passwords separately.
@@ -101,13 +123,13 @@ The agent handles the setup commands. You enter the first administrator details 
 
 Start in a persistent directory on the computer that will run Orenclocks. Use Git, Python 3.10+, Docker with Linux containers, current BuildKit and the Compose plugin with `--wait` support. Use `python3` if your host has no `python` command. [Check the host](docs/deployment.md#inspect-before-changing-anything) first. Run `docker compose ls --all` to include stopped installations. For an existing installation, follow the [upgrade guide](docs/deployment.md#upgrade-and-rollback).
 
-For a new installation, clone the candidate below. The last two commands must each print [`9db37a28fdb06b55783d446ff6dc741728e00852`](docs/revisions/v0.4.0-rc.4.txt). Stop if the reference is missing or either value differs.
+For a new installation, clone the candidate below. The last two commands must each print [`3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a`](docs/revisions/v0.4.0-rc.5.txt). Stop if the reference is missing or either value differs.
 
 ```sh
 git clone --no-checkout https://github.com/firatdem/Orenclocks.git
 cd Orenclocks
-git switch --detach v0.4.0-rc.4
-git rev-parse 'refs/tags/v0.4.0-rc.4^{commit}'
+git switch --detach v0.4.0-rc.5
+git rev-parse 'refs/tags/v0.4.0-rc.5^{commit}'
 git rev-parse HEAD
 ```
 

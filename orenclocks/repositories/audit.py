@@ -68,6 +68,7 @@ def history(conn, org, worker_id, entry_id):
         + _EVENTS
         + """
            JOIN chain c ON a.entity_id = c.id::text
+             OR (a.action = 'overtime.approve' AND a.after_data->'entry_ids' @> jsonb_build_array(c.id))
            WHERE a.org_id = %(org)s AND a.entity_type = 'time_entry' AND e.worker_id = %(worker)s
            ORDER BY a.occurred_at, a.id""",
         {"org": org, "worker": worker_id, "entry": entry_id},

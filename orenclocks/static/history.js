@@ -3,6 +3,8 @@ import { byId as $, button, element, workerLabel, workerOptions } from "./ui.js"
 const actions = new Map(Object.entries({
   "user.password_changed": "Password changed",
   "clock-in.open": "Clocked in", "clock-out.close": "Clocked out",
+  "system.auto_close": "Automatic clock-out",
+  "overtime.approve": "Overtime approved",
   "switch.close": "Phase ended", "switch.open": "Phase started",
   "entry.record": "Missed entry added", "entry.correct": "Entry corrected", "entry.void": "Entry voided",
   "organization.bootstrap": "Organization created", "organization.update": "Organization changed",
@@ -20,6 +22,7 @@ function timestamp(value, zone) {
 
 function description(data, type) {
   if (!data) return "";
+  if (data.entry_ids && data.job_id) return (data.job_name ?? "Job") + " #" + data.job_id + " · All phases";
   if (data.job_id) {
     return (data.job_name ?? "Job") + " #" + data.job_id + " · " +
       (data.phase_name ?? "Phase") + " #" + data.phase_id;
@@ -40,13 +43,26 @@ function snapshot(label, data, type, zone) {
   }
   if (data.voided_at) block.append(element("strong", "Voided " + timestamp(data.voided_at, zone)));
   if (typeof data.active === "boolean") block.append(element("p", data.active ? "Active" : "Inactive"));
+  if (data.estimated_end) block.append(element("strong", "Estimated end"));
+  if (data.day && data.overtime_hours != null) {
+    block.append(element("p", [data.day, data.timezone, Number(data.overtime_hours).toFixed(2) + " h overtime"]
+      .filter(Boolean).join(" · ")));
+    if (data.entry_ids?.length) block.append(element("p", "Entries #" + data.entry_ids.join(", #"), "subtle"));
+  }
+  if (type === "job") {
+    if ("auto_close_time" in data) block.append(element("p", "Daily cutoff · " + (data.auto_close_time ?? "Off")));
+    if (typeof data.review_after_8h === "boolean")
+      block.append(element("p", "Eight-hour review " + (data.review_after_8h ? "on" : "off")));
+  }
   return block;
 }
 
 function eventRow(event, zone, timeline) {
-  const { action, before, after, entity_type: type, entity_id: id } = event;
+  const { action, after, entity_type: type, entity_id: id } = event;
+  const before = action === "overtime.approve" ? null : event.before;
   const row = element("li");
-  const actor = event.actor_id ? event.actor_name + " · #" + event.actor_id : "Host operator";
+  const actor = event.actor_id ? event.actor_name + " · #" + event.actor_id :
+    action === "system.auto_close" ? "Orenclocks" : "Host operator";
   const headline = actions.get(action.replace(/^crew\./, "")) ?? "Change recorded";
   const subject = event.worker_id ? workerLabel(event) :
     description(after ?? before, type) || (type === "user" ? "Account #" : "#") + id;

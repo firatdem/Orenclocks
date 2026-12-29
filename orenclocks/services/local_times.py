@@ -9,7 +9,7 @@ from orenclocks.errors import Problem
 ENDPOINTS = {"started_at": "started_fold", "ended_at": "ended_fold"}
 
 
-def _instants(minute, zone):
+def instants_for_minute(minute, zone):
     # Attaching tzinfo alone accepts skipped minutes. Round-trip both possible
     # readings through UTC to distinguish gaps, ordinary times and repeats.
     valid = []
@@ -40,7 +40,7 @@ def picker(instant, zone):
     result = {"local": minute.isoformat(timespec="minutes")}
     # Avoid the more expensive round trips on ordinary dates.
     if local.replace(fold=0).utcoffset() != local.replace(fold=1).utcoffset():
-        result.update(fold=local.fold, choices=_choices(_instants(minute, zone), zone))
+        result.update(fold=local.fold, choices=_choices(instants_for_minute(minute, zone), zone))
     return result
 
 
@@ -59,7 +59,7 @@ def _parse(value, zone, field):
     try:
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}", value):
             raise ValueError
-        instants = _instants(datetime.fromisoformat(value), zone)
+        instants = instants_for_minute(datetime.fromisoformat(value), zone)
     except (TypeError, ValueError, OverflowError) as exc:
         raise Problem(400, "invalid_time", "Select a valid local date and time.") from exc
     if not instants:

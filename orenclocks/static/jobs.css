@@ -49,9 +49,23 @@
 .phase-choices label { display: flex; align-items: center; gap: .7rem; min-height: 3.1rem;
   border-top: 1px solid var(--rule); cursor: pointer; padding: .5rem .15rem; }
 .phase-choices small { margin-left: auto; color: var(--muted); }
-.phase-choices input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; padding: 0;
+.phase-choices input, #job-rules input[type=checkbox], .cutoff-toggle input {
+  width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; padding: 0;
   flex: none; accent-color: var(--blue); cursor: pointer; }
-#item-dialog { overflow-wrap: anywhere; }
+#item-dialog, #crew-cutoff-dialog { overflow-wrap: anywhere; }
+#item-editor:has(#job-rules:not([hidden])) { gap: .62rem; padding-block: 1rem; }
+#item-editor > label { line-height: 1.2; }
+#item-editor > label input { min-height: 44px; padding: .5rem .6rem .4rem; }
+#job-rules { min-width: 0; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--rule); }
+#job-rules legend { padding: 0 .6rem 0 0; font-weight: 600; }
+#job-rules label, #job-rules .subtle { line-height: 1.25; }
+#job-rules label:not(.cutoff-time), .cutoff-toggle {
+  display: flex; align-items: center; gap: .7rem; min-height: 44px; cursor: pointer; }
+#job-rules p, #crew-cutoff-help, .cutoff-time { margin-left: 1.95rem; }
+.cutoff-time { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin-bottom: .55rem; }
+.cutoff-time input { width: 9.6rem; max-width: 100%; min-height: 44px; padding: .45rem .6rem; }
+.cutoff-zone { width: 100%; color: var(--blue); font-size: .93rem; font-weight: 500; }
+.job-rule-summary { margin-top: .45rem; color: var(--blue); font-size: 1rem; }
 #import-file { width: 100%; min-width: 0; padding-inline: .5rem; }
 #import-rows { max-height: 31vh; overflow-y: auto; margin: 0; padding-left: 2rem; overflow-wrap: anywhere; }
 #import-rows li { padding-block: .3rem; border-top: 1px solid var(--rule); }

@@ -6,8 +6,9 @@ import psycopg
 import pytest
 from conftest import login, send
 
-from orenclocks.repositories import board, phases
 from orenclocks.repositories import management as repo
+from orenclocks.repositories import phases
+from orenclocks.services import board as board_service
 from orenclocks.services import management
 
 TEAM = "/api/admin/users"
@@ -129,7 +130,7 @@ def test_failed_audit_rolls_back_contact_and_other_edits(app, seed, db, monkeypa
         ("admin/jobs", repo, "begin_review"),
         ("admin/phases", repo, "begin_review"),
         ("admin/job-phases", repo, "begin_review"),
-        ("board", board, "roster"),
+        ("board", board_service, "begin_review"),
         ("management/phase-options", phases, "options"),
     ],
 )

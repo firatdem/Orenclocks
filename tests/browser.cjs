@@ -450,6 +450,228 @@ test("job import requires a preview of this file and saves no CSV text on an unc
   assert.equal(await page.textContent("#import-rows"), "");
 });
 
+test("job rules are opt-in and can be disabled independently on a phone", async t => {
+  const { page, api } = await fixture(t, "admin");
+  const { jobs } = adminData(api);
+  await page.setViewportSize({ width: 360, height: 760 });
+  const requests = [];
+  api["admin/jobs/7"] = route => {
+    const patch = route.request().postDataJSON();
+    requests.push(patch);
+    Object.assign(jobs[0], patch);
+    return route.fulfill({ json: jobs[0], headers: { "Idempotency-Replayed": "false" } });
+  };
+  await page.goto(origin + "/jobs");
+  const open = () => page.locator("#catalog-detail").getByRole("button", { name: "Edit", exact: true }).click();
+  await open();
+  const review = page.locator("#job-rules [name=review_after_8h]");
+  const midnight = page.locator("#job-rules [name=auto_close_enabled]");
+  const time = page.locator("#job-rules [name=auto_close_time]");
+  assert.equal(await review.isChecked(), false);
+  assert.equal(await midnight.isChecked(), false);
+  await review.check();
+  await midnight.check();
+  assert.equal(await time.inputValue(), "00:00");
+  await page.click("#item-submit");
+  await idle(page);
+  await open();
+  assert.equal(await review.isChecked(), true);
+  assert.equal(await midnight.isChecked(), true);
+  await midnight.uncheck();
+  await page.click("#item-submit");
+  await idle(page);
+  assert.deepEqual(requests, [
+    { review_after_8h: true, auto_close_time: "00:00", expected_auto_close_time: null },
+    { auto_close_time: null, expected_auto_close_time: "00:00" }
+  ]);
+});
+
+test("a supervisor sets a recurring job cutoff from Crew and catches a concurrent change", async t => {
+  const { page, api } = await fixture(t, "manager");
+  await page.setViewportSize({ width: 360, height: 740 });
+  adminData(api);
+  const setting = { job_id: 7, auto_close_time: null };
+  api.board.cutoffs = [setting];
+  const writes = [];
+  api["management/jobs/7/cutoff"] = route => {
+    const { auto_close_time, expected_auto_close_time } = route.request().postDataJSON();
+    writes.push([route.request().method(), auto_close_time, expected_auto_close_time]);
+    const headers = { "Idempotency-Replayed": "false" };
+    if (expected_auto_close_time !== setting.auto_close_time)
+      return route.fulfill({ status: 409, headers, json: { error: "stale_settings", message: "Cutoff changed." } });
+    setting.auto_close_time = auto_close_time;
+    return route.fulfill({ headers, json: setting });
+  };
+  await page.goto(origin + "/board");
+  await page.waitForSelector("#quick-jobs button");
+  assert.equal(await page.isVisible("#crew-cutoff"), false);
+  await page.click("#quick-jobs [data-job='7']");
+  await page.click("#crew-cutoff");
+  assert.match(await page.textContent("#crew-cutoff-job"), /Birch Library/);
+  await page.check("#crew-cutoff-form [name=auto_close_enabled]");
+  const time = page.locator("#crew-cutoff-form [name=auto_close_time]");
+  assert.equal(await time.inputValue(), "00:00");
+  await time.fill("18:00");
+  await page.click("#cutoff-save");
+  await page.waitForSelector("#crew-cutoff:text('18:00')");
+  await page.click("#crew-cutoff");
+  assert.equal(await time.inputValue(), "18:00");
+  setting.auto_close_time = "17:00";
+  await time.fill("19:00");
+  await page.click("#cutoff-save");
+  await page.waitForSelector("#crew-cutoff:text('17:00')");
+  assert.deepEqual(writes, [["PATCH", "18:00", null], ["PATCH", "19:00", "18:00"]]);
+  assert.equal(await page.isVisible("#pending"), false);
+  await page.click("#all-jobs");
+  assert.equal(await page.isVisible("#crew-cutoff"), false);
+});
+
+test("the clock shows the saved cutoff and marks an estimated end in personal history", async t => {
+  const { page, api } = await fixture(t);
+  const entry = { job_id: 7, phase_id: 9, job_name: "Library", phase_name: "Wiring",
+    id: 43, started_at: now, ended_at: null, auto_close_at: "2025-06-12T22:00:00Z" };
+  api.status.entry = entry;
+  api.entries.entries = [{ ...entry, id: 42, started_at: "2025-06-11T12:00:00Z",
+    ended_at: "2025-06-11T22:00:00Z", estimated_end: true }];
+  await page.goto(origin);
+  await page.waitForSelector("#active");
+  assert.match(await page.textContent("#started"), /Auto clock-out .*6:00 PM/);
+  assert.match(await page.textContent("#entries"), /Estimated clock-out/);
+  assert.equal(await page.isVisible("#crew-cutoff"), false);
+});
+
+function longDay(api) {
+  const report = api["management/entries"];
+  adminData(api);
+  const entry = {
+    worker_name: "Sam West", worker_id: 2, job_id: 7, job_name: "Birch Library",
+    phase_id: 10, phase_name: "Rough-in", id: 42, can_revise: true,
+    started_at: "2025-06-11T12:00:00Z", ended_at: "2025-06-11T22:00:00Z",
+    local_times: { started_at: { local: "2025-06-11T08:00" }, ended_at: { local: "2025-06-11T18:00" } }
+  };
+  const day = {
+    worker_id: 2, worker_name: entry.worker_name, job_id: 7, job_name: entry.job_name, day: "2025-06-11",
+    total_hours: 10, overtime_hours: 2, entry_ids: [42], can_approve: true, open_count: 0, estimated_count: 0
+  };
+  report.overtime = [day];
+  report.entries = [entry];
+  report.summary.total_hours = 10;
+  report.summary.entry_count = 1;
+  return { day, entry, report };
+}
+
+test("supervisor checks a custom end in local time then approves the remaining OT on mobile", async t => {
+  const { page, api } = await fixture(t, "manager");
+  await page.setViewportSize({ width: 360, height: 740 });
+  const { day, entry, report } = longDay(api);
+  entry.estimated_end = true;
+  entry.ended_at = "2025-06-12T04:00:00Z";
+  entry.local_times.ended_at.local = "2025-06-12T00:00";
+  report.summary.estimated_count = day.estimated_count = 1;
+  report.summary.total_hours = day.total_hours = 16;
+  day.overtime_hours = 8;
+  day.can_approve = false;
+  let corrected, approved;
+  const headers = { "Idempotency-Replayed": "false" };
+  api["entries/42/correct"] = route => {
+    corrected = route.request().postDataJSON();
+    Object.assign(entry, { id: 43, ended_at: "2025-06-11T22:00:00Z", estimated_end: false });
+    entry.local_times.ended_at.local = "2025-06-11T18:00";
+    report.summary.estimated_count = day.estimated_count = 0;
+    report.summary.total_hours = day.total_hours = 10;
+    Object.assign(day, { overtime_hours: 2, can_approve: true, entry_ids: [43] });
+    return route.fulfill({ status: 201, headers, json: entry });
+  };
+  api["management/overtime/approve"] = route => {
+    approved = route.request().postDataJSON();
+    Object.assign(day, { approved_by: 1, approved_by_name: "Lee", approved_at: now, can_approve: false });
+    return route.fulfill({ status: 201, headers, json: day });
+  };
+  const approve = page.getByRole("button", { name: "Approve OT" });
+  await page.goto(origin + "/reports");
+  await page.waitForSelector("#overtime");
+  assert.equal(await approve.count(), 0);
+  assert.match(await page.textContent("#report-summary"), /Estimated ends to check/);
+  await page.getByText("Check end", { exact: true }).click();
+  assert.match(await page.textContent("#edit-zone"), /New York/);
+  assert.equal(await page.inputValue("#correction [name=end_time]"), "00:00");
+  await page.fill("#correction [name=end_date]", "2025-06-11");
+  await page.fill("#correction [name=end_time]", "18:00");
+  await page.fill("#correction [name=reason]", "Verified finish with crew");
+  await page.click("#save-entry");
+  await approve.waitFor();
+  assert.deepEqual(corrected, { expected_ended_at: "2025-06-12T04:00:00Z", ended_at: "2025-06-11T18:00",
+    timezone: "America/New_York", reason: "Verified finish with crew" });
+  assert.match(await page.textContent("#overtime"), /8.00 standard \+ 2.00 to review/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  page.once("dialog", dialog => dialog.dismiss());
+  await approve.click();
+  assert.equal(approved, undefined);
+  page.once("dialog", dialog => dialog.accept());
+  await approve.click();
+  await page.getByText(/1 approved/).waitFor();
+  assert.deepEqual(approved, { worker_id: 2, job_id: 7, day: day.day, timezone: "America/New_York", entry_ids: [43] });
+  assert.match(await page.textContent("#report-summary"), /10.00 h/);
+  assert.match(await page.textContent("#overtime"), /Approved by Lee/);
+  assert.equal(await approve.count(), 0);
+});
+
+test("phase filtering requires the full day and a stale approval refreshes without a pending action", async t => {
+  const { page, api } = await fixture(t, "manager");
+  const { day } = longDay(api);
+  day.entry_ids = [40, 42];
+  api["management/overtime/approve"] = route => {
+    Object.assign(day, { entry_ids: [40, 46], total_hours: 9, overtime_hours: 1 });
+    return route.fulfill({ status: 409, headers: { "Idempotency-Replayed": "false" },
+      json: { error: "stale_overtime", message: "Review the day again." } });
+  };
+  await page.goto(origin + "/reports");
+  await page.waitForSelector("#overtime");
+  await page.selectOption("#period [name=phase_id]", "10");
+  assert.equal(await page.isVisible("#overtime"), false);
+  await page.click("#period button");
+  await page.waitForSelector("#overtime");
+  const approve = page.getByRole("button", { name: "Approve OT" });
+  assert.equal(await approve.count(), 0);
+  await page.getByText("Review day", { exact: true }).click();
+  await approve.waitFor();
+  assert.equal(await page.inputValue("#period [name=phase_id]"), "");
+  assert.equal(await page.inputValue("#period [name=worker_id]"), "2");
+  assert.equal(await page.inputValue("#period [name=job_id]"), "7");
+  assert.equal(await page.inputValue("#period [name=end]"), "2025-06-12");
+  page.once("dialog", dialog => dialog.accept());
+  await approve.click();
+  await page.getByText(/1.00 to review/).waitFor();
+  assert.equal(await page.isVisible("#pending"), false);
+});
+
+test("a verified cutoff needs no fake time edit and a reviewer cannot approve their own time", async t => {
+  const { page, api } = await fixture(t, "admin");
+  const { entry, day } = longDay(api);
+  entry.estimated_end = true;
+  day.estimated_count = 1;
+  day.can_approve = false;
+  day.worker_id = entry.worker_id = 1;
+  day.worker_name = entry.worker_name = "Lee";
+  let body;
+  api["entries/42/correct"] = route => {
+    body = route.request().postDataJSON();
+    entry.estimated_end = false;
+    day.estimated_count = 0;
+    return route.fulfill({ status: 201, headers: { "Idempotency-Replayed": "false" }, json: entry });
+  };
+  await page.goto(origin + "/reports");
+  await page.click("#crew button:text('Check end')");
+  await page.fill("#correction [name=reason]", "Confirmed the scheduled end");
+  await page.click("#save-entry");
+  await page.getByText("Another authorized reviewer is required.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Approve OT" }).count(), 0);
+  assert.deepEqual(body, {
+    ended_at: "2025-06-11T18:00", expected_ended_at: entry.ended_at, timezone: "America/New_York",
+    reason: "Confirmed the scheduled end"
+  });
+});
+
 test("daily attendance uses report filters, shows open time and clears on changing dates", async t => {
   const { page, api } = await fixture(t, "manager");
   adminData(api);
@@ -458,6 +680,7 @@ test("daily attendance uses report filters, shows open time and clears on changi
     first_in: "2025-06-11T15:00:00Z", last_out: index ? "2025-06-12T06:00:00Z" : null, total_hours: 5
   }));
   api["management/attendance"] = route => {
+    Object.assign(rows[0], { standard_hours: 2, approved_hours: 1, review_hours: 2, estimated_count: 1 });
     assert.equal(new URL(route.request().url()).searchParams.get("job_id"), "7");
     return route.fulfill({ json: { timezone: api.session.user.timezone, rows } });
   };
@@ -468,6 +691,8 @@ test("daily attendance uses report filters, shows open time and clears on changi
   await page.waitForSelector("#days-rows tr");
   assert.equal(await page.locator("#days-rows tr").count(), 50);
   assert.match(await page.locator("#days-rows tr").first().textContent(), /11:00 AM.*Open.*5.00/);
+  assert.match(await page.locator("#days-rows tr").first().textContent(),
+    /1 estimated.*2.00 standard.*2.00 to review.*1.00 approved OT/);
   assert.match(await page.locator("#days-rows tr").nth(1).textContent(), /2025-06-12 · 2:00 AM/);
   assert.match(await page.getAttribute("#days-csv", "href"), /attendance.csv\?.*job_id=7/);
   await page.click("#days-next");

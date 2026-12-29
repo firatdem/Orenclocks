@@ -73,6 +73,12 @@ def download_attendance(actor):
         "Day", "Worker ID", "Worker", "First in", "Last out", "Entries", "Open", "Hours", "Time zone",
         "Start date", "End date (exclusive)", "Worker filter ID", "Job filter ID", "Phase filter ID",
     ]
+    estimates = any(row.get("estimated_count") for row in report["rows"])
+    split = any("review_hours" in row for row in report["rows"])
+    if estimates:
+        header.append("Estimated ends")
+    if split:
+        header.extend(["Standard hours", "Hours to review", "Approved OT hours"])
     records = (
         [
             row["day"].isoformat(), *_worker_values(row),
@@ -80,6 +86,8 @@ def download_attendance(actor):
             row["last_out"].astimezone(zone).isoformat() if row["last_out"] else "",
             row["entry_count"], row["open_count"], row["total_hours"], report["timezone"],
             report["start"], report["end"], filters["worker_id"], filters["job_id"], filters["phase_id"],
+            *([row.get("estimated_count", 0)] if estimates else []),
+            *([row.get("standard_hours"), row.get("review_hours"), row.get("approved_hours")] if split else []),
         ]
         for row in report["rows"]
     )
@@ -95,6 +103,9 @@ def download_report(actor):
     identity = _worker_values(worker) if worker else []
     columns = ["Worker ID", "Worker"] if worker else []
     columns.extend(["Job", "Phase", "Entries", "Distinct workers", "Hours"])
+    estimates = report["summary"].get("estimated_count")
+    if estimates:
+        columns.append("Estimated ends")
 
     def values(row):
         return [
@@ -104,6 +115,7 @@ def download_report(actor):
             row["entry_count"],
             row["distinct_workers"],
             row["total_hours"],
+            *([row.get("estimated_count", 0)] if estimates else []),
         ]
 
     return _download(report, filters, "hours", columns, report["rows"], values)
@@ -116,6 +128,9 @@ def download_entries(actor):
     report = management.completed_entries(actor, **filters)
     zone = ZoneInfo(report["timezone"])
     columns = ["Worker ID", "Worker", "Entry ID", "Job", "Phase", "Started", "Ended", "Hours"]
+    estimates = any(row.get("estimated_end") for row in report["entries"])
+    if estimates:
+        columns.append("Estimated end")
 
     def values(row):
         return [
@@ -126,6 +141,7 @@ def download_entries(actor):
             row["started_at"].astimezone(zone).isoformat(),
             row["ended_at"].astimezone(zone).isoformat(),
             row["elapsed_hours"],
+            *(["Yes" if row.get("estimated_end") else "No"] if estimates else []),
         ]
 
     return _download(report, filters, "entries", columns, report["entries"], values)

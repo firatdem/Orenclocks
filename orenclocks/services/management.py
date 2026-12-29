@@ -176,18 +176,43 @@ def catalog(actor, kind):
     with connect() as conn:
         if actor["role"] != "admin" or not repo.begin_review(conn, actor):
             raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
-        return repo.catalog(conn, actor["org_id"], kind, details=True)
+        return [serialize_cutoff(row) for row in repo.catalog(conn, actor["org_id"], kind, details=True)]
 
 
-METADATA = {"jobs": {"job_number": 40, "site_address": 250}, "phases": {"code": 40}}
+_TEXT_LIMITS = {"jobs": {"job_number": 40, "site_address": 250}, "phases": {"code": 40}}
+_CUTOFF_FIELDS = ("auto_close_time", "expected_auto_close_time")
 
 
-def item_metadata(kind, data):
+def item_fields(kind, *, patch=False):
+    fields = tuple(_TEXT_LIMITS[kind])
+    if kind == "jobs":
+        fields += ("review_after_8h", "auto_close_time")
+        if patch:
+            fields += ("expected_auto_close_time",)
+    return fields
+
+
+def item_metadata(kind, data, *, patch=False):
+    if patch and ("auto_close_time" in data) != ("expected_auto_close_time" in data):
+        raise Problem(400, "invalid_body", "Include both the original and the new cutoff.")
     fields = {}
-    for field, limit in METADATA[kind].items():
+    for field in item_fields(kind, patch=patch):
         if field not in data:
             continue
         value = data[field]
+        if field in _CUTOFF_FIELDS:
+            if value is not None and (
+                not isinstance(value, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value)
+            ):
+                raise Problem(400, "invalid_body", "Use HH:MM in 24-hour time or null for no cutoff.")
+            fields[field] = time.fromisoformat(value) if value is not None else None
+            continue
+        if field == "review_after_8h":
+            if not isinstance(value, bool):
+                raise Problem(400, "invalid_body", "Job rules must be true or false.")
+            fields[field] = value
+            continue
+        limit = _TEXT_LIMITS[kind][field]
         if value is not None:
             if not isinstance(value, str) or len(value.strip()) > limit or not value.isprintable():
                 raise Problem(400, "invalid_body", f"Use a single line of up to {limit} characters for {field.replace('_', ' ')}.")
@@ -196,12 +221,34 @@ def item_metadata(kind, data):
     return fields
 
 
+def serialize_cutoff(row):
+    if row.get("auto_close_time") is None:
+        return row
+    return {**row, "auto_close_time": row["auto_close_time"].isoformat(timespec="minutes")}
+
+
+def _check_cutoff(before, changes):
+    if "auto_close_time" in changes and before["auto_close_time"] != changes["expected_auto_close_time"]:
+        raise Problem(409, "stale_settings", "The cutoff changed. Review the current time and try again.")
+
+
+def set_cutoff(conn, actor, job_id, changes):
+    org = actor["org_id"]
+    before = _found(repo.lock_cutoff(conn, org, job_id))
+    if not before["active"]:
+        raise Problem(409, "inactive_pair", "Restore this job before changing its cutoff.")
+    _check_cutoff(before, changes)
+    after = serialize_cutoff(_found(repo.update_cutoff(conn, org, job_id, changes["auto_close_time"])))
+    audit(conn, actor, "jobs.update", "job", job_id, serialize_cutoff(before), after)
+    return {"job_id": job_id, "auto_close_time": after["auto_close_time"]}, 200
+
+
 def _catalog_result(row, kind):
     if row is None:
         label = "job number" if kind == "jobs" else "phase code"
         raise Problem(409, "name_taken", f"This name or {label} is already in use. Check archived items too.")
     # Site details belong in the admin directory, not historical receipts.
-    return {k: v for k, v in row.items() if k != "site_address" or v is None}
+    return serialize_cutoff({k: v for k, v in row.items() if k != "site_address" or v is None})
 
 
 def create_item(conn, actor, kind, name, metadata=None):
@@ -213,6 +260,7 @@ def create_item(conn, actor, kind, name, metadata=None):
 def update_item(conn, actor, kind, item_id, changes):
     org = actor["org_id"]
     before = _found(repo.lock_item(conn, org, kind, item_id))
+    _check_cutoff(before, changes)
     result = repo.update_item(conn, org, kind, item_id, {**before, **changes})
     after = _catalog_result(result, kind)
     event = after.copy()
@@ -318,6 +366,8 @@ def _bounded(rows):
 
 
 def review(actor, start, end, worker_id=None, *, job_id=None, phase_id=None, include_entries=True, before=None):
+    from orenclocks.services import overtime
+
     org = actor["org_id"]
     with connect() as conn:
         result, scope, worker = _report_context(
@@ -332,6 +382,7 @@ def review(actor, start, end, worker_id=None, *, job_id=None, phase_id=None, inc
         result["summary"] = {**repo.report_summary(conn, org, scope), "worker": worker}
         if not include_entries:
             return result
+        overtime.add_to_review(conn, actor, scope, result)
         page = {**scope, "limit": REPORT_PAGE + 1}
         entries = repo.entries(conn, org, page, cursor=cursor)
     result["next_before"] = entries[REPORT_PAGE - 1]["id"] if len(entries) > REPORT_PAGE else None
@@ -410,7 +461,7 @@ def record_entry(conn, actor, fields, reason):
 
 
 def _validate_replacement(conn, actor, original, updated, now):
-    if original == updated:
+    if original == updated and not original.get("estimated_end"):
         raise Problem(400, "unchanged_entry", "Change at least one field.")
     _validate_interval(updated, now)
     # Historical pairs remain valid for time-only corrections, even after archival.
@@ -447,6 +498,8 @@ def revise_entry(conn, actor, entry_id, reason, expected_ended_at, changes=None)
         raise Problem(409, "stale_entry", "This shift changed. Review its latest end time before editing.")
     now = clock.instant(conn)
     if changes is not None:
+        if original.get("estimated_end") and "ended_at" not in changes:
+            raise Problem(400, "invalid_body", "Confirm or correct the estimated end time before saving.")
         changes = local_times.resolve(changes, zone)
         updated = {**original, **changes}
         _validate_replacement(conn, actor, original, updated, now)

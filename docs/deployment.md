@@ -4,7 +4,7 @@ Run these commands on the chosen host from a trusted checkout. This path uses Py
 
 For an agent-assisted installation, start with the [copyable prompt](operator-prompt.md). The agent follows [AGENTS.md](../AGENTS.md) and this same procedure. The owner enters credentials locally.
 
-For `v0.4.0-rc.4`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.4^{commit}'` with [`9db37a28fdb06b55783d446ff6dc741728e00852`](revisions/v0.4.0-rc.4.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
+For `v0.4.0-rc.5`, compare `git rev-parse HEAD` and `git rev-parse 'refs/tags/v0.4.0-rc.5^{commit}'` with [`3eb0cbcc612502bda7bbe1bb7e89bcfbce881b6a`](revisions/v0.4.0-rc.5.txt) before running project code. Stop if the expected commit is missing or either value differs. Keep the verified commit with the installation and every backup. The manual and agent paths use the same revision.
 
 ## Inspect before changing anything
 
@@ -32,9 +32,9 @@ Account for hosting, disk growth, backup storage, egress and domain costs. The c
 
 Check for `.env` by filename only. An existing `.env` belongs to its installation. If a config has gone missing, recover it from secure storage. A newly generated project ID selects a different volume. Stop and investigate unfamiliar volumes or projects.
 
-**Use persistent storage for the checkout.** The database container mounts `ops/init.sql` from its original path even after initialization. Keep the checkout and generated `.env` together. A temporary directory such as `/tmp` can disappear on restart and prevent the container from starting. If the bind mount disappears, restore the trusted file and configuration at the original path before starting the same project. Keep its existing volume.
+**Use persistent storage for the checkout.** Keep the checkout and generated `.env` together for restarts, backups and upgrades. Keep `.env` and backups private. The database image packages `ops/init.sql` with read access for PostgreSQL. It obtains the app password at runtime. Earlier candidates mounted that script from the original checkout. Keep that path available until those containers have been replaced.
 
-If the host uses restrictive file permissions, check that the container's PostgreSQL user can read the mounted `ops/init.sql` and the non-root app can read the packaged source files. The SQL file contains no credentials. Keep `.env` and backups private. If initialization fails, inspect the database state before retrying. PostgreSQL skips initialization scripts on an existing data directory.
+If initialization failed on an earlier build, inspect the database state before retrying. PostgreSQL skips initialization scripts on an existing data directory. A new image alone cannot repair a missing role. Preserve the volume and configuration and arrange a reviewed recovery before continuing.
 
 For local Windows testing with Docker Engine inside WSL 2, run the commands in the Linux distribution that owns Docker. Use a persistent directory there, run `python3` and keep the distribution running while using the site. A WSL session can stop when its last user process exits. The reference checks used Debian 13 with systemd and the [Docker Engine packages for Debian](https://docs.docker.com/engine/install/debian/). Use an always-on host for regular crew operations.
 
@@ -80,13 +80,23 @@ The screen locks after 15 minutes without input. The server separately expires s
 
 Use separate device or browser profiles on shared equipment. Pending request references and personal punch details can survive sign-out in browser storage. Resolve uncertain actions before clearing storage or handing over a profile. Choose **Sign out** when finished. If server sign-out is unconfirmed, keep the device locked and under your control. Reconnect, sign in again in the same profile to replace the prior session and confirm a successful sign-out.
 
+## Choose how the crew connects
+
+The single-host setup includes PostgreSQL and the web app. A cloud provider is optional. Choose a persistent machine that stays powered on, has a reliable clock and can reach the package and image sources during builds. App access and automatic clock-outs depend on that host running. Assign someone to install updates, check certificates, schedule encrypted off-host backups and periodically test a restore.
+
+- **Local trial** runs on one computer. It is suitable for testing with fictional data.
+- **Office Wi-Fi** can use an office server. Configure a hostname that resolves to that server on the crew network, a same-host HTTPS proxy and a certificate trusted by crew phones. Keep access restricted to that network.
+- **Remote job sites** need a network path to the same HTTPS address. A business VPN can provide private access to the office server. An approved public HTTPS site can also run on a suitable office connection or a hosted server. Check reachability from a phone away from office Wi-Fi.
+
+The wrapper configures the app and local database. It does not acquire a domain, install a proxy, configure a VPN or firewall, obtain certificates or schedule backups. Plan these separately. A production site needs a reviewed host and an approved network plan before setup.
+
 ## Production behind HTTPS
 
-For a **fresh** production installation substitute `python ops/clock.py init --production` in the sequence above. Production sets the secure cookie flag. The app still binds only to loopback. Keep the local HTTP trial and real installation separate.
+For a **fresh** production installation substitute `python ops/clock.py init --production` in the [fresh installation sequence](#fresh-local-installation). Production sets the secure cookie flag. The app still binds only to loopback. Keep the local HTTP trial and real installation separate. After `verify`, replace the local sign-in step with a visit to the crew's trusted HTTPS address. Use that address when copying invitations.
 
 Use a trusted same-host TLS reverse proxy. Set DNS for a domain you control. Configure certificate issuance and renewal, redirect HTTP to HTTPS and preserve the external Host header including any non-default port. Serve the UI and API on the same origin. The app validates browser origins against that host and expects HTTPS in production. Restrict accepted domains at the proxy. Keep database and app ports off the public interface. Review proxy rate limits and avoid logging request bodies, authentication headers, cookies or query strings.
 
-Example Caddy site for a host installation, after approval for exposure and certificate issuance. Replace the reserved domain.
+Example Caddy site for a host installation, after approval for exposure and certificate issuance. Replace the reserved domain and use the port selected during initialization. Certificate issuance and network reachability must work for the chosen site.
 
 ```caddyfile
 clock.example.org {
@@ -153,6 +163,14 @@ The recovery command refuses a destination with public tables and never drops ob
 If the original signing key is unavailable, stop and review pending actions with the owner. The stored request fingerprints use this key. A new key makes an otherwise identical request fail with HTTP 409 for a mismatched key. The old receipt remains and its key cannot be reused. Do not resubmit pending actions under new keys without reconciling them first.
 
 ## Upgrade and rollback
+
+**Migration 008 and job rules (v0.4.0-rc.5)**
+
+Follow [Run the upgrade](#run-the-upgrade) with a verified backup. Allow time for table locks, constraint checks and creation of the deadline index. [Migration 008](../migrations/008_job_time_rules.sql) starts both rules off. Existing shifts have no cutoff. Reload the browser and check open shifts and representative report totals. The previous app expects schema 007. To roll back, preserve the upgraded volume and recover the pre-upgrade archive in a separate empty project on the prior revision. Reconcile later time, settings and overtime decisions before switching back.
+
+Keep the app running for scheduled clock-outs. The supplied [Gunicorn command](../Dockerfile) starts [a timer](../orenclocks/runtime.py) in each worker. It checks for work at startup and at least once a minute under normal conditions. A backlog or downtime can delay processing. Catch-up uses the saved cutoff as the estimated end. A fresh punch can also resolve an overdue shift. Keep the host clock accurate. If logs show `auto_close_failed`, check readiness, schema and database connectivity. The timer retries after 30 seconds. A healthy HTTP probe alone cannot prove the timer is processing shifts.
+
+On a disposable system, set a job cutoff a few minutes ahead in organization time and clock in a fictional worker. Leave the browser idle past the cutoff, then refresh. Verify the worker is off the clock, the estimated end equals the cutoff and History shows one automatic clock-out. Check the end in Reports, enter a reason and verify that History retains both records. Confirm an approved day reopens on correction. Compare `overtime_approvals` counts when rehearsing a restore from schema 008.
 
 **Migration 007 and the admin directories (v0.4.0-rc.4)**
 
@@ -226,3 +244,5 @@ Schedule `python ops/clock.py prune` daily. It removes expired sessions, login-a
 The image accepts `DATABASE_URL`, `SECRET_KEY`, `COOKIE_SECURE` and `PORT`. Supply credentials from the target's secret manager. For managed PostgreSQL use private connectivity or verified TLS, preinstall `btree_gist` as an operator, and give an application role ownership of its schema with migration privileges. Run `python -m orenclocks migrate` once as a controlled job and bootstrap via a trusted interactive terminal with the same settings. Check with `python -m orenclocks check`.
 
 For Cloud Run, build the same runtime image, connect a managed PostgreSQL service, use HTTPS with the intended host, set `COOKIE_SECURE=1` and configure readiness and liveness probes. Cap instances and request concurrency against the available database connections. Keep migrations and first-admin setup outside request handling. Review regional, connection, logging and backup costs before provisioning. These paths require independent validation on the chosen provider. No hosted resources are created by this guide.
+
+For scheduled cutoffs on any host, keep at least one runtime process with CPU available between requests. Account for that host's idle compute cost. With scale-to-zero or suspended CPU, expect catch-up when the app runs again.

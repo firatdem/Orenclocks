@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0-rc.5
+
+- Supervisors can set a recurring cutoff for an active job in Crew. Automatic clock-outs are estimates. Verify or correct them in Reports.
+- Admins can flag daily hours over eight per person and job. Supervisors can correct a worker's entries or approve accurate overtime. Daily attendance and its CSV keep recorded, standard, pending and approved hours visible.
+- The database image includes its initialization script. A private checkout with restrictive file permissions works without making host files public. Separate [local and crew prompts](docs/operator-prompt.md) cover installation on office equipment and access from phones.
+- Both job rules start off. [Migration 008](docs/deployment.md#upgrade-and-rollback) leaves existing shifts unchanged. The [manual and agent installs](README.md#quick-start) use the same [candidate commit](https://raw.githubusercontent.com/firatdem/Orenclocks/main/docs/revisions/v0.4.0-rc.5.txt).
+
 ## v0.4.0-rc.4
 
 - Manage jobs, phase assignments and accounts from dedicated **Jobs** and **Team** pages. Job numbers, site addresses, phase codes and contact emails are optional. **Settings** holds the organization name and time zone.

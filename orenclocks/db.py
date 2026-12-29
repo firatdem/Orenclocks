@@ -67,15 +67,17 @@ _COLUMNS = {
     "users": "id org_id username display_name email password_hash role active must_change_password",
     "sessions": "token_hash org_id user_id expires_at last_seen_at",
     "login_attempts": "bucket failures expires_at",
-    "jobs": "id org_id name active job_number site_address",
+    "jobs": "id org_id name active job_number site_address review_after_8h auto_close_time",
     "phases": "id org_id name active code",
     "job_phases": "org_id job_id phase_id active",
     "time_entries": (
-        "id org_id worker_id job_id phase_id started_at ended_at voided_at replaces_id requires_active_worker"
+        "id org_id worker_id job_id phase_id started_at ended_at voided_at replaces_id requires_active_worker "
+        "auto_close_at estimated_end"
     ),
     "audit_events": "id org_id actor_id action entity_type entity_id before_data after_data reason occurred_at",
     "action_receipts": "org_id actor_id action_key operation fingerprint status response created_at expires_at",
     "recovery_state": "singleton generation",
+    "overtime_approvals": "org_id worker_id job_id work_day timezone entry_ids approved_by approved_at",
 }
 
 
@@ -112,20 +114,24 @@ def _invariants_ready(conn):
                AND pg_get_indexdef(i.indexrelid, 2, false) = required.second_key
           )
           AND (
-            SELECT count(*) = 6 FROM pg_constraint c
+            SELECT count(*) = 9 FROM pg_constraint c
              WHERE c.convalidated AND (c.conrelid, c.conname, c.contype) IN (
                 ('public.organizations'::regclass, 'organizations_singleton_key', 'u'),
                 ('public.time_entries'::regclass, 'time_entries_no_overlap', 'x'),
                 ('public.time_entries'::regclass, 'open_shift_active_worker', 'f'),
+                ('public.time_entries'::regclass, 'valid_auto_close_end', 'c'),
+                ('public.jobs'::regclass, 'valid_cutoff_minute', 'c'),
+                ('public.overtime_approvals'::regclass, 'overtime_approvals_pkey', 'p'),
                 ('public.audit_events'::regclass, 'audit_requires_actor', 'c'),
                 ('public.action_receipts'::regclass, 'action_receipts_pkey', 'p'),
                 ('public.recovery_state'::regclass, 'recovery_state_pkey', 'p')
              )
           )
           AND (
-            SELECT count(*) = 2 FROM pg_trigger
+            SELECT count(*) = 3 FROM pg_trigger
              WHERE tgenabled IN ('O','A') AND NOT tgisinternal AND (tgrelid, tgname) IN (
                 ('public.audit_events'::regclass, 'audit_is_append_only'),
+                ('public.time_entries'::regclass, 'reopen_overtime'),
                 ('public.action_receipts'::regclass, 'receipt_must_finish')
              )
           ) AS ok

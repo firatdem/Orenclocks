@@ -43,7 +43,7 @@ class ApiError extends Error {
 const businessConflicts = new Set([
   "already_assigned", "already_clocked_in", "already_voided", "future_entry", "inactive_pair",
   "inactive_worker", "last_admin", "name_taken", "open_shift", "overlap", "self_lockout",
-  "stale_settings", "stale_job_phases", "stale_entry", "timezone_changed", "unchanged_phase", "username_taken"
+  "stale_settings", "stale_job_phases", "stale_entry", "stale_overtime", "timezone_changed", "unchanged_phase", "username_taken"
 ]);
 const invalidRequests = new Set([
   "ambiguous_time", "empty_update", "invalid_active", "invalid_body", "invalid_display_name",
@@ -250,16 +250,23 @@ function renderClock({ entry, server_time }, { jobs }, { entries }) {
   const zone = displayZone;
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" });
   const offset = Date.parse(server_time) - performance.now();
+  const cutoff = Date.parse(entry?.auto_close_at);
   const tick = () => {
     const now = new Date(offset + performance.now());
     displayTeamTime(now, zone);
     $("now").textContent = fmt.format(now);
     $("date").textContent = now.toLocaleDateString("en-US", { timeZone: zone, dateStyle: "full" });
+    // A background request would renew an unattended user's session.
+    // Only a server response can confirm whether the shift actually closed.
+    if (now >= cutoff) {
+      $("status").textContent = "Refresh to check clock-out";
+      $("status").classList.remove("in");
+    }
   };
-  tick();
-  clockTimer = setInterval(tick, 1000);
   $("status").textContent = entry ? "Clocked in" : "Clocked out";
   $("status").classList.toggle("in", Boolean(entry));
+  tick();
+  clockTimer = setInterval(tick, 1000);
   $("active").hidden = !entry;
   $("start").hidden = Boolean(entry);
   $("cancel").hidden = !entry;
@@ -270,6 +277,10 @@ function renderClock({ entry, server_time }, { jobs }, { entries }) {
     $("started").textContent = "Since " + new Date(entry.started_at).toLocaleString("en-US", {
       timeZone: zone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
     });
+    if (entry.auto_close_at) $("started").textContent += " · Auto clock-out " +
+      new Date(cutoff).toLocaleString("en-US", {
+        timeZone: zone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+      });
   }
   const available = jobs.filter(job => job.phases.length);
   const choices = entry ? available.filter(job => job.id === entry.job_id) : available;

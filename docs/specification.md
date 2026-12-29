@@ -22,10 +22,10 @@ There is one distinct worker across the job. Adding the two phase-level worker c
 | Page | Who can use it | What it does |
 | --- | --- | --- |
 | Time clock `/` | Every active account | Sign in, refresh status, clock in or out, switch phase and see the most recent 100 personal entries including voids |
-| Crew `/board` | Supervisor, administrator | Search and filter by job, see who is working, clock someone in or out and add phases to existing jobs |
+| Crew `/board` | Supervisor, administrator | Find staffed jobs, clock people in or out, add phases to existing jobs and [set recurring cutoffs](#job-rules-and-overtime) |
 | Jobs `/jobs` | Administrator | Manage jobs and the phase library, choose allowed phases, duplicate a job, archive or restore records and open crew or hours views |
 | Team `/team` | Administrator | Find accounts, review access and password state, create or edit accounts, copy invitations and open individual reports or history |
-| Reports `/reports` | Supervisor, administrator | Filter by dates, worker, job and phase. Export completed time, record missed time, correct or void entries |
+| Reports `/reports` | Supervisor, administrator | Filter by dates, worker, job and phase. Export completed time, record missed time, correct or void entries and [review overtime](#daily-overtime) |
 | History `/audit` | Supervisor, administrator | Review worker time changes, reasons and entry versions. Admins can also review elevated accounts and setup |
 | Settings `/setup` | Administrator | Set the organization name and time zone |
 
@@ -95,7 +95,8 @@ An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_
 
 | Method and path | Input | Result |
 | --- | --- | --- |
-| `GET /api/board` | None | Snapshot time, time zone, on/off counts and active crew. Each member has a nullable `entry_id` and a viewer-specific `can_clock` flag |
+| `GET /api/board` | None | Snapshot time, time zone, on/off counts and active crew. Each member has a nullable `entry_id` and a viewer-specific `can_clock` flag. Also includes active job [cutoffs](#daily-cutoffs) |
+| `PATCH /api/management/jobs/{job_id}/cutoff` | `auto_close_time, expected_auto_close_time` | Return `job_id` and the saved `auto_close_time` |
 | `GET /api/management/phase-options` | None | Active jobs, including unassigned jobs, active phases and enabled pairs |
 | `POST /api/management/job-phases` | `job_id` and exactly one of `phase_id` or `name` | 201, link an existing active phase or create and link a new phase atomically. Duplicate names and enabled pairs return 409 |
 | `POST /api/management/clock-in` | `worker_id, job_id, phase_id, reason` | 201, the worker's new open entry |
@@ -106,6 +107,7 @@ An entry includes `id`, `worker_id`, `job_id`, `phase_id`, `started_at`, `ended_
 | `GET /api/reports.csv` | Same filters | Fresh grouped totals. Selecting a worker adds their ID and name |
 | `GET /api/reports/entries.csv` | Same filters, with at least one of `worker_id` or `job_id` | One row per completed valid entry, with worker ID and name, job, phase, local timestamps with offsets, elapsed hours, period and zone |
 | `GET /api/management/entries` | Same filters as reports plus optional `before` | `as_of`, `workers`, `jobs`, `phases`, `summary`, `rows`, up to 50 nonvoided `entries` including open time, and nullable `next_before` |
+| `POST /api/management/overtime/approve` | `worker_id, job_id, day, timezone, entry_ids` | 201, [approve one job day](#daily-overtime) across all phases |
 | `GET /api/management/audit` | `start, end`, optional `worker_id`, `kind` and `before` | Newest 30 visible events, eligible workers, zone and nullable `next_before` |
 | `GET /api/entries/{id}/history` | Any version's entry ID | All visible events for the original, replacements and voids in chronological order |
 | `POST /api/management/entries` | `worker_id, job_id, phase_id, started_at, ended_at, reason` | 201, audited complete missed entry |
@@ -116,7 +118,7 @@ For both correction and void, copy the original `ended_at` into `expected_ended_
 
 ### Reading reports and history
 
-Every entry must match all selected filters. A phase alone spans jobs. A job alone spans phases and workers. Adding a worker restricts either view to that person's time. Shortcuts replace the selected filters without putting them in the page URL. They preserve dates except when reviewing a shift open at least 12 hours. That shortcut uses the shift’s local start day. People with past entries remain selectable after deactivation. The job and phase lists include archived records with `id`, `name` and `active`. Disabling a link preserves its historical entries.
+Every entry must match all selected filters. A phase alone spans jobs. A job alone spans phases and workers. Adding a worker restricts either view to that person's time. Shortcuts replace the selected filters without putting them in the page URL. **Review hours** for a shift open at least 12 hours selects the shift’s local start day. People with past entries remain selectable after deactivation. The job and phase lists include archived records with `id`, `name` and `active`. Disabling a link preserves its historical entries.
 
 The maximum report period is 366 calendar days. Supply each ID once as a positive decimal integer. Unknown keys, duplicate parameters, blank or malformed IDs return 400. An unavailable worker, job or phase returns 404. Both JSON reports return `summary.worker` (null for all crew), `entry_count`, `distinct_workers`, `open_count` and `total_hours`. Only `open_count` includes unfinished time. A worker in several phase rows counts once in the summary.
 
@@ -134,7 +136,7 @@ Each event includes `id`, `occurred_at`, `action`, entity type and ID, actor and
 
 ### Manual times
 
-The editor shows dates and times in the organization's configured IANA zone. For each endpoint, `local_times` supplies a `local` value in `YYYY-MM-DDTHH:MM` format and, for repeated minutes, the stored `fold` and both `choices`. An open entry has a null end. The editor sends only changed fields so untouched instants keep their seconds and fractional precision.
+The editor shows dates and times in the organization's configured IANA zone. For each endpoint, `local_times` supplies a `local` value in `YYYY-MM-DDTHH:MM` format and, for repeated minutes, the stored `fold` and both `choices`. An open entry has a null end. The editor normally sends only changed fields so untouched instants keep their seconds and fractional precision.
 
 For a local-time write, include `timezone` from the report response and supply the changed `started_at` or `ended_at` as local minutes. The server checks this zone against the organization's current setting before resolving each date independently. A mismatch returns 409 `timezone_changed`. Review the refreshed times before making a new request. Saved receipts still replay their original result.
 
@@ -144,6 +146,36 @@ For a local-time write, include `timezone` from the report response and supply t
 
 A reason is required and limited to 500 characters. Completed entries must end after the start and no later than server time. The database rejects overlapping valid time. Correcting an open record requires its end time. A time-only correction can retain an archived assignment. Reassigning it requires a currently allowed pair. A void or correction preserves the prior row, marks it void and excludes it from totals. A rejected replacement leaves the prior row valid.
 
+### Job rules and overtime
+
+Admin job creation and PATCH accept two independent rules. The boolean `review_after_8h` defaults to false. The recurring `auto_close_time` accepts a 24-hour `HH:MM` string (`00:00`–`23:59`) or null (off, the default). Import and duplication always start with both rules off. Omitting a rule on PATCH preserves it. See [job rule tests](../tests/test_job_rules.py).
+
+#### Daily cutoffs
+
+`GET /api/board` returns `cutoffs`, an array of `job_id` and `auto_close_time` pairs for every active job, including those without phases. The Crew cutoff endpoint accepts active jobs only. A missing job returns 404. An archived job returns 409 `inactive_pair`, though administrators can still edit it through the admin job endpoint.
+
+On either PATCH, send the previously read `expected_auto_close_time` with the new `auto_close_time`, even when either is null. For example, `{"auto_close_time":"18:00","expected_auto_close_time":null}` enables a 6 p.m. cutoff on a job with none. Omit the expectation on creation or when editing unrelated fields. Malformed inputs return 400 `invalid_body`. A mismatch saves 409 `stale_settings`. A successful change records `jobs.update`.
+
+At clock-in, the [clock service](../orenclocks/services/clock.py) saves the next cutoff strictly after the start as `auto_close_at` in UTC. It uses the organization’s time zone, choosing the earliest future occurrence of a repeated minute or the first valid minute after a gap. Personal entries expose the deadline only while open. A same-job phase switch preserves the original deadline or its absence. Later cutoff or time-zone changes leave open shifts unchanged.
+
+The [timer](../orenclocks/runtime.py) catches up after restart. A fresh punch can also resolve a due shift under the worker lock. The [automatic clock-out](../orenclocks/services/auto_close.py) records the saved deadline as `ended_at`, sets `estimated_end: true` and writes `system.auto_close` atomically. A late clock-out or switch targeting that entry returns 409 `stale_entry`.
+
+Estimated entries count toward completed hours. Details flag `estimated_end` when true. Attendance, grouped rows and the report summary include `estimated_count` when positive. CSVs with estimates add `Estimated end` (Yes/No) on entries or `Estimated ends` (count) on totals and attendance. Corrections require explicit `ended_at` and a reason, even to verify the identical end. The replacement clears the estimate. See [cutoff tests](../tests/test_auto_close.py).
+
+#### Daily overtime
+
+The current `review_after_8h` setting applies to historical reports. [Attendance](../orenclocks/repositories/management.py) allocates completed seconds chronologically per worker, job and local start day before filtering phases. Ten hours on one enabled job yield 8 standard and 2 pending or approved. Recorded hours and phase costing remain intact.
+
+Matching days with an enabled job include `standard_hours`, `review_hours` and `approved_hours`. Jobs without the rule contribute entirely to standard hours on mixed days. Attendance CSV adds `Standard hours`, `Hours to review` and `Approved OT hours` when applicable, leaving these cells blank on unaffected days. See [daily review tests](../tests/test_daily_review.py).
+
+`GET /api/management/entries` adds an `overtime` array for visible days over eight hours on enabled jobs. A phase filter selects days but each snapshot covers all phases. **Review day** selects that worker, job and day and clears the phase filter before approval.
+
+Each snapshot includes `worker_id`, `worker_name`, `job_id`, `job_name`, `day`, `entry_ids`, `total_hours`, `overtime_hours`, `open_count`, `estimated_count`, `can_approve` and nullable `approved_by`, `approved_by_name`, `approved_at`. The server sets `overtime_limited: true` when it omits snapshots exceeding 1,000 completed IDs per group or 10,000 across the report.
+
+The [approval request](../orenclocks/http/overtime.py) uses the snapshot's worker, job, `day` (YYYY-MM-DD), report `timezone` and `entry_ids` (1–1,000 distinct positive completed entry IDs in ascending order). Supervisors may approve only workers. Administrators may approve any other account. Self-approval returns 403. Open or estimated entries block approval. The server rechecks the full day and computes the duration. A changed, ineligible or already approved snapshot returns 409 `stale_overtime`.
+
+Success returns 201 with the submitted fields plus `overtime_hours`, `approved_by` and `approved_at`. The [approval](../orenclocks/services/overtime.py), audit event and receipt commit together. [Migration 008](../migrations/008_job_time_rules.sql) keys `overtime_approvals` by organization, worker, job, local day and time zone. A trigger removes affected approvals when entries change. History retains the reviewed snapshot. See [approval tests](../tests/test_overtime.py).
+
 ### Administrator configuration
 
 | Resource | Methods | Fields |
@@ -151,7 +183,7 @@ A reason is required and limited to 500 characters. Completed entries must end a
 | `/api/admin/organization` | GET, PATCH | Change `name` or IANA `timezone` with `expected` values |
 | `/api/admin/users` | GET, POST | List accounts or create one with `username, display_name, role, password` and optional `email`. Creation returns 201 |
 | `/api/admin/users/{id}` | PATCH | `display_name`, `role`, `active`, `email` or a temporary `password` for another user |
-| `/api/admin/jobs` | GET, POST | List jobs or create one with `name` and optional `job_number`, `site_address`. Creation returns 201 |
+| `/api/admin/jobs` | GET, POST | List jobs or create one with `name` and optional `job_number`, `site_address` and [job rules](#job-rules-and-overtime). Creation returns 201 |
 | `/api/admin/phases` | GET, POST | List phases or create one with `name` and optional `code`. Creation returns 201 |
 | `/api/admin/jobs/{id}` and `/api/admin/phases/{id}` | PATCH | Any creation field for that item, or `active` to archive or restore it |
 | `/api/admin/jobs/import/preview` | POST | Parse `csv` text without changing data or reserving names. Requires admin access and CSRF, with no action receipt |
@@ -235,7 +267,8 @@ Reports use `start=YYYY-MM-DD&end=YYYY-MM-DD` with an exclusive end. Convert eac
 | `sessions` and `login_attempts` | Hashed opaque session tokens, last activity, expiry and per-login failure counters |
 | `jobs` and `phases` | Organization-scoped names, active flags and optional site address on jobs. [Migration 007](../migrations/007_admin_directory.sql) adds unique indexes for non-null job numbers and phase codes |
 | `job_phases` | Composite key and foreign keys restrict combinations to one organization |
-| `time_entries` | Qualified worker and pair foreign keys, UTC instants, positive duration, optional void and replacement link |
+| `time_entries` | Qualified worker and pair foreign keys, UTC instants, positive duration, optional void and replacement link. An estimated end must match the stored cutoff |
+| `overtime_approvals` | One current approval per organization, worker, job, local date and zone. Approver and worker must differ. Entry changes reopen review |
 | `audit_events` | Actor, target, before and after values, timestamp and reason. Trigger rejects updates, deletes and truncation |
 | `recovery_state` | A single random generation ID. Remains stable through restarts and changes on recovery |
 | `action_receipts` | Scoped UUID, operation, keyed fingerprint, response and expiry. Deferred trigger rejects unfinished claims |

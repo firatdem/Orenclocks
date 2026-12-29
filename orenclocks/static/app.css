@@ -239,6 +239,13 @@ nav a:hover, nav [aria-current] { border-color: var(--ink); }
 #report-summary { border-top: 1px solid var(--rule); padding-top: 1.4rem; }
 #report-summary strong { color: var(--blue); font: 500 clamp(1.28rem, 3vw, 2rem)/1.1 var(--mono); }
 #report-summary:empty { display: none; }
+.review-note { margin-top: .4rem; border-left: .24rem solid var(--yellow); padding-left: .5rem; font-size: 1rem; }
+.report-detail { display: block; color: var(--muted); margin-top: .25rem; font: 500 .81rem/1.35 var(--mono); }
+#overtime summary { cursor: pointer; font-weight: 650; font-size: 1.25rem; padding: 1rem 0; }
+#overtime li { flex-wrap: wrap; }
+#overtime li > div:first-child { flex: 1 1 17rem; }
+#overtime .line { align-items: center; gap: .5rem; }
+#overtime p.subtle { margin-bottom: .45rem; }
 #attendance > .row { flex-wrap: wrap; padding: 1rem 0 0; }
 #show-days[aria-expanded=true] { color: var(--face); background: var(--blue); border-color: var(--blue); }
 #days-rows td:nth-child(3), #days-rows td:nth-child(4) { font-size: .87rem; }
@@ -386,3 +393,7 @@ td:last-child { color: var(--blue); }
   #board #quick-jobs button { flex: 1; }
   #board #crew-summary { font-size: 1.08rem; }
 }
+
+#crew-job-tools { margin-block: -.65rem; gap: .35rem; }
+#crew-job-tools button { padding-inline: .55rem; }
+#crew-cutoff-job { margin-top: .35rem; color: var(--blue); }

@@ -2,7 +2,7 @@
 
 ENTRY = """
     SELECT e.id,e.worker_id,e.job_id,e.phase_id,j.name AS job_name,p.name AS phase_name,
-           e.started_at,e.ended_at,e.voided_at,e.replaces_id
+           e.started_at,e.ended_at,e.voided_at,e.replaces_id,e.auto_close_at,e.estimated_end
     FROM time_entries e
     JOIN jobs j ON (j.org_id,j.id)=(e.org_id,e.job_id)
     JOIN phases p ON (p.org_id,p.id)=(e.org_id,e.phase_id)
@@ -43,20 +43,28 @@ def lock_pair(conn, actor, data):
     # Assignment editors lock the job first. A punch waiting for that lock
     # must not hold the link they are changing, even if the planner joins it first.
     job = conn.execute(
-        "SELECT active FROM jobs WHERE org_id=%s AND id=%s FOR SHARE",
+        "SELECT active, auto_close_time FROM jobs WHERE org_id=%s AND id=%s FOR SHARE",
         (actor["org_id"], data["job_id"]),
     ).fetchone()
     if job is None:
         return None
     return conn.execute(
         """
-        SELECT %s AND a.active AND p.active AS enabled
+        SELECT %s AND a.active AND p.active AS enabled, %s::time AS auto_close_time
         FROM job_phases a
         JOIN phases p ON (a.org_id,a.phase_id)=(p.org_id,p.id)
         WHERE a.org_id=%s AND a.job_id=%s AND a.phase_id=%s FOR SHARE OF a,p
     """,
-        (job["active"], actor["org_id"], data["job_id"], data["phase_id"]),
+        (job["active"], job["auto_close_time"], actor["org_id"], data["job_id"], data["phase_id"]),
     ).fetchone()
+
+
+def lock_zone(conn, org):
+    # A settings change locks the organization before users. Avoid waiting in
+    # reverse order and choose the zone before reading the clock.
+    return conn.execute(
+        "SELECT timezone FROM organizations WHERE id=%s FOR SHARE NOWAIT", (org,)
+    ).fetchone()["timezone"]
 
 
 def entry(conn, actor, entry_id):
@@ -74,11 +82,11 @@ def close_entry(conn, actor, data, at):
     ).fetchone()
 
 
-def open_entry(conn, actor, data, at):
+def open_entry(conn, actor, data, at, deadline):
     return conn.execute(
         """
-        INSERT INTO time_entries(org_id,worker_id,job_id,phase_id,started_at)
-        VALUES (%s,%s,%s,%s,%s) RETURNING id
+        INSERT INTO time_entries(org_id,worker_id,job_id,phase_id,started_at,auto_close_at)
+        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id
     """,
-        (actor["org_id"], actor["id"], data["job_id"], data["phase_id"], at),
+        (actor["org_id"], actor["id"], data["job_id"], data["phase_id"], at, deadline),
     ).fetchone()
