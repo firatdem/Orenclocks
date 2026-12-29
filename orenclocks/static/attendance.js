@@ -32,6 +32,14 @@ export function dailyAttendance({ get, run, onZoneChange }) {
         for (const value of [row.day, workerLabel(row), time(row.first_in, row.day),
                              time(row.last_out, row.day), row.entry_count, row.total_hours.toFixed(2)])
           tr.append(element("td", value));
+        if (row.estimated_count)
+          tr.children[3].append(element("small", row.estimated_count + " estimated", "report-detail"));
+        if (row.standard_hours != null) {
+          const hours = tr.lastElementChild;
+          hours.append(element("small", row.standard_hours.toFixed(2) + " standard", "report-detail"));
+          if (row.review_hours) hours.append(element("small", row.review_hours.toFixed(2) + " to review", "report-detail"));
+          if (row.approved_hours) hours.append(element("small", row.approved_hours.toFixed(2) + " approved OT", "report-detail"));
+        }
         body.append(tr);
       }
       if (!rows.length) {

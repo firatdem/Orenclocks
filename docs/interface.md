@@ -42,6 +42,13 @@ For several new jobs, choose **Import CSV**. Download the blank template and kee
 
 To bring an archived item back, filter by **Archived** and select **Restore**. Check the enabled links that become available again. Archiving retains job numbers and phase codes. Each must be unique within its own list, even with different capitalization.
 
+### Job rules
+
+Administrators can set two independent rules in **Jobs** under **New job** or **Edit**. Both start off, including on imported and duplicated jobs.
+
+- **Flag hours over 8 for review** applies to past and future reports. Each person gets a separate eight-hour threshold for each job and local start date, across all phases.
+- **Enable daily cutoff** lets you set a recurring **Cutoff time** for future clock-ins. It starts at midnight (`00:00`) when enabled. Choose the time and select **Create job** or **Save job**. Supervisors can also [set a cutoff in Crew](#set-a-daily-cutoff).
+
 ## Visual language
 
 - Use warm paper, dark ink and straight rules. A rule separates jobs, sections or actions. Avoid decorative panels around every field.
@@ -59,6 +66,15 @@ With a job selected, the heading counts only people clocked in there. Expand **O
 
 **Job hours** opens a report for the selected job. Crew flags visible shifts open for at least 12 hours at the last check. **Review hours** selects the worker and the day the shift started in the organization’s time zone. Confirm actual working time before correcting anything. The alert leaves the shift open.
 
+### Set a daily cutoff
+
+1. In **Crew**, select one active job from the list or use **Find job**. Supervisors and administrators can change its cutoff.
+2. Open **Daily cutoff**, check **Enable daily cutoff**, choose **Cutoff time** and select **Save cutoff**. To turn it off, clear the checkbox and save. If another person changed it first, refresh and check the new setting.
+
+The personal clock shows the scheduled cutoff in the organization’s time zone. With an `18:00` cutoff, an 8 a.m. clock-in gets a 6 p.m. cutoff that day. A clock-in at 6 p.m. or later gets the next day’s cutoff. Changing phases on the same job or editing the rule leaves an existing shift’s deadline unchanged.
+
+If the shift is still open at the cutoff, the system records an **Estimated clock-out**. Check that time in **Reports**, especially if work continued past the cutoff.
+
 ## Reports and history
 
 Use the worker number beside each name to distinguish people who share a name. In Reports, supervisors can add, edit or void worker time. Administrators can also adjust supervisors and administrators. If someone closes a shift while a form is open, refresh and check the recorded end before submitting another change.
@@ -75,11 +91,19 @@ Hours count completed, nonvoided entries that started in the selected period. Ov
 
 Use **History** beside an entry for the full sequence of changes, oldest first. Use the **History** tab to search by change date, newest first. Expand **Before and after** to see what changed. Supervisors see worker time history. Admins can also filter on **Setup**. The worker selection then clears because setup events concern the organization.
 
+### Review a day
+
+Ten completed hours on a flagged job show as **8 standard hours** and **2 hours to review** in Daily attendance and its CSV. All 10 hours count toward job and phase totals. A phase filter shows only that phase’s share in attendance. In **Overtime**, choose **Review day** to clear the phase filter and see the person’s full day on that job.
+
+1. Resolve open shifts. Use **Correct hours** or **Edit** to fix mistakes. For an **Estimated clock-out**, select **Check end** beside the entry, verify the end date and time, give a reason and choose **Save verified times**. Do this even if the cutoff was correct. History keeps the estimate.
+2. If the hours are accurate, choose **Approve OT** and confirm. The 2 hours move from review to approved OT. Supervisors can approve worker time. Administrators can also approve time for supervisors and other administrators. Nobody can approve their own overtime.
+3. If the entries change, review the day again. The earlier decision stays in History.
+
 ## Unconfirmed actions
 
 Review current records first. A personal punch offers **Retry same request** with the original assignment or entry IDs. If the server never received it, the punch would take effect now. Ask a supervisor to record verified missed time if you need an earlier start.
 
-**Check and cancel if missing** keeps any recorded outcome and permanently cancels an unseen request, including a delayed copy. This is the only option for an uncertain setup change, correction or assisted punch. If the receipt expired or the database was restored, confirm the actual records with an administrator before taking further action.
+**Check and cancel if missing** keeps any recorded outcome and permanently cancels an unseen request, including a delayed copy. This is the only option for an uncertain setup change, correction, assisted punch or overtime approval. If the receipt expired or the database was restored, confirm the actual records with an administrator before taking further action.
 
 Damaged records appear separately. A readable key can still be checked. If the key itself is unreadable, review the records with an administrator before choosing **Remove damaged copy**. Removing that copy cannot cancel an action on the server.
 

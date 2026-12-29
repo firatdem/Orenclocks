@@ -1,5 +1,6 @@
 import { jobDirectory } from "./jobs.js";
 import { dailyAttendance } from "./attendance.js";
+import { overtimeReview } from "./overtime.js";
 import { teamDirectory } from "./team.js";
 import { crewBoard } from "./crew.js";
 import { historyViewer } from "./history.js";
@@ -31,6 +32,8 @@ function totals(rows) {
                          row.total_hours.toFixed(2)]) {
       tr.append(element("td", value));
     }
+    if (row.estimated_count)
+      tr.lastElementChild.append(element("small", row.estimated_count + " estimated", "report-detail"));
     body.append(tr);
   }
   if (!rows.length) {
@@ -133,13 +136,15 @@ export function management({ get, request, write, reload, run, navigate }) {
     form.reset();
     error.hidden = true;
     form.oninput = () => { error.hidden = true; };
-    $("edit-name").textContent = missed ? "Add missed entry" : "Correct entry";
+    $("edit-name").textContent = missed ? "Add missed entry" :
+      entry.estimated_end ? "Verify clock-out" : "Correct entry";
     $("edit-job").textContent = entry ? workerLabel(entry) : "";
     $("edit-zone").textContent = "Organization time · " + timezone.replaceAll("_", " ");
     $("worker-label").hidden = fields.worker_id.disabled = !missed;
     $("void").hidden = missed;
-    $("save-entry").textContent = missed ? "Add entry" : "Save correction";
+    $("save-entry").textContent = missed ? "Add entry" : entry.estimated_end ? "Save verified times" : "Save correction";
     $("audit-note").textContent = missed ? "The reason is recorded in the audit history."
+      : entry.estimated_end ? "Enter the actual end date and time or confirm the estimate. History keeps the original."
       : "The original record stays in the audit history.";
     $("close").onclick = () => dialog.close();
     if (missed) {
@@ -218,7 +223,8 @@ export function management({ get, request, write, reload, run, navigate }) {
         const value = local(key);
         // Omit untouched endpoints to retain the original seconds and fractions.
         const selected = data[fold] === undefined ? undefined : Number(data[fold]);
-        if (value === initial?.[field]?.local && initial[field].fold === selected) continue;
+        if (value === initial?.[field]?.local && initial[field].fold === selected &&
+            !(entry?.estimated_end && field === "ended_at")) continue;
         changes.timezone = timezone;
         changes[field] = value;
         if (selected !== undefined) changes[fold] = selected;
@@ -278,6 +284,8 @@ export function management({ get, request, write, reload, run, navigate }) {
       element("p", [entry_count + " completed", open_count + " open",
         ...(worker ? [] : [distinct_workers + (distinct_workers === 1 ? " worker" : " workers") + " with completed time"])
       ].join(" · "), "subtle"));
+    if (summary.estimated_count)
+      who.append(element("p", "Estimated ends to check · " + summary.estimated_count, "review-note"));
     $("report-summary").replaceChildren(who, element("strong", total_hours.toFixed(2) + " h"));
     $("entry-heading").textContent = worker ? "Individual entries" : "Crew entries";
     const checked = new Date(as_of).toLocaleString("en-US", {
@@ -298,8 +306,9 @@ export function management({ get, request, write, reload, run, navigate }) {
       bounds.start <= today && today < bounds.end ? today : "";
     $("missed").onclick = () => entryForm(jobs, timezone, { date, crew, selected: bounds });
     totals(rows);
-    $("crew").replaceChildren(...entries.map(entry =>
-      entryRow(entry, timezone, row => entryForm(jobs, timezone, { entry: row }), viewer.timeline)));
+    const edit = entry => entryForm(jobs, timezone, { entry });
+    $("crew").replaceChildren(...entries.map(entry => entryRow(entry, timezone, edit, viewer.timeline)));
+    overtimeReview(report, bounds, { write, openReport, edit });
     if (!entries.length) $("crew").append(element("li", "No entries match these filters.", "subtle"));
     function turnPage(next) {
       run(async () => {
@@ -332,7 +341,8 @@ export function management({ get, request, write, reload, run, navigate }) {
   function clearResults(page) {
     if (page === "audit") return viewer.clear();
     attendance.clear();
-    for (const id of ["crew", "totals", "bounds", "report-summary"]) $(id).replaceChildren();
+    for (const id of ["crew", "totals", "bounds", "report-summary", "overtime"]) $(id).replaceChildren();
+    $("overtime").hidden = true;
     for (const id of ["download", "itemized"]) {
       $(id).hidden = true;
       $(id).removeAttribute("href");

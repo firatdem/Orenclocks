@@ -32,10 +32,24 @@ test("manual and agent instructions verify the same candidate before setup", () 
     assert.match(expected, /^[a-f0-9]{40}$/);
   }
   assert.ok(message.includes(expected));
+  const crew = read("docs/operator-prompt.md").split("```text\n")[2].split("\n```")[0];
+  assert.ok(crew.includes(`Use tag ${tag}`));
+  assert.ok(crew.includes(expected));
+  assert.match(crew, /approval before deployment/);
+  assert.match(crew, /phone access/);
   for (const doc of [readme.split("## Install manually")[1], guide]) {
     assert.ok(doc.includes(`refs/tags/${tag}^{commit}`));
     assert.ok(doc.includes("git rev-parse HEAD"));
     assert.ok(doc.includes(expected));
+  }
+});
+
+test("the same image bootstraps Postgres without a host SQL mount on both paths", () => {
+  assert.match(read(".dockerignore"), /^!ops\/init\.sql$/m);
+  assert.match(read("Dockerfile"), /COPY --chmod=0444 ops\/init\.sql \/docker-entrypoint-initdb\.d\/01-init\.sql/);
+  for (const file of ["compose.yaml", "ops/compose.check.yaml"]) {
+    assert.doesNotMatch(read(file), /ops\/init\.sql/);
+    assert.match(read(file), /target: database/);
   }
 });
 

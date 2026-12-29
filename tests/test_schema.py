@@ -6,11 +6,28 @@ import pytest
 from conftest import isolated_app, login, seed_crew, send
 
 from orenclocks import db as schema
+from orenclocks.services import clock
 
 
-def test_admin_upgrade_preserves_an_open_shift_session_and_receipt(monkeypatch, hashed):
+def _old_clock_in(conn, actor, op, data):
+    # Exercise the real HTTP, session and receipt path against the previous
+    # schema. Today's punch queries also need the deadline columns from 008.
+    assert op == "clock-in"
+    entry = conn.execute(
+        """INSERT INTO time_entries (org_id, worker_id, job_id, phase_id, started_at)
+           VALUES (%s, %s, %s, %s, clock_timestamp())
+           RETURNING id, worker_id, job_id, phase_id, started_at, ended_at, voided_at, replaces_id""",
+        (actor["org_id"], actor["id"], data["job_id"], data["phase_id"]),
+    ).fetchone()
+    entry["started_at"] = entry["started_at"].isoformat()
+    schema.audit(conn, actor, "clock-in.open", "time_entry", entry["id"], after=entry)
+    return {"entry": entry}, 201
+
+
+@pytest.mark.parametrize("version", ["006", "007"])
+def test_admin_upgrade_preserves_an_open_shift_session_and_receipt(monkeypatch, hashed, version):
     scripts = schema.scripts()
-    previous = {name: sql for name, sql in scripts.items() if name[:3] <= "006"}
+    previous = {name: sql for name, sql in scripts.items() if name[:3] <= version}
     with isolated_app() as application, application.app_context():
         with monkeypatch.context() as old:
             old.setattr(schema, "scripts", lambda: previous)
@@ -21,7 +38,9 @@ def test_admin_upgrade_preserves_an_open_shift_session_and_receipt(monkeypatch, 
         login(client)
         key = uuid4()
         pair = {"job_id": crew["job_id"], "phase_id": crew["phase_id"]}
-        original = send(client, "/api/clock-in", pair, key)
+        with monkeypatch.context() as old:
+            old.setattr(clock, "change", _old_clock_in)
+            original = send(client, "/api/clock-in", pair, key)
         assert original.status_code == 201
         assert not schema.ready()
 
@@ -32,7 +51,9 @@ def test_admin_upgrade_preserves_an_open_shift_session_and_receipt(monkeypatch, 
         assert replay.headers["Idempotency-Replayed"] == "true" and replay.data == original.data
         entry = client.get("/api/status").json["entry"]
         assert entry["id"] == original.json["entry"]["id"] and entry["ended_at"] is None
+        assert "auto_close_at" not in entry
         with schema.connect() as conn:
+            assert not conn.execute("SELECT 1 FROM jobs WHERE auto_close_time IS NOT NULL OR review_after_8h").fetchone()
             assert conn.execute("SELECT COUNT(*) AS n FROM audit_events").fetchone()["n"] == 1
             assert conn.execute("SELECT job_number, site_address FROM jobs").fetchone() == {
                 "job_number": None, "site_address": None
@@ -45,6 +66,10 @@ def test_admin_upgrade_preserves_an_open_shift_session_and_receipt(monkeypatch, 
 @pytest.mark.parametrize(
     "change, undo",
     [
+        (
+            "ALTER TABLE time_entries DISABLE TRIGGER reopen_overtime",
+            "ALTER TABLE time_entries ENABLE TRIGGER reopen_overtime",
+        ),
         (
             "ALTER TABLE login_attempts RENAME TO unavailable_login_attempts",
             "ALTER TABLE unavailable_login_attempts RENAME TO login_attempts",
@@ -107,6 +132,7 @@ def test_admin_upgrade_preserves_an_open_shift_session_and_receipt(monkeypatch, 
         ),
     ],
     ids=[
+        "overtime-trigger",
         "login-table",
         "session-column",
         "job-number-column",

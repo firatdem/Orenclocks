@@ -22,7 +22,11 @@ On the new installation, confirm that the owner can sign in, run the [acceptance
 
 After owner sign-in, explain [how to invite a team member](README.md#invite-a-team-member). Show the admin **Jobs** for assigning phases, then **Team → Add a team member**. The admin creates the account, uses **Copy invitation** and sends the message themselves. Keep the temporary password separate and private. Explain that phones need the crew's HTTPS address. Never paste an invitation into chat or send one on the owner's behalf.
 
-### A little tradition
+## Crew installation
+
+For the [crew prompt](docs/operator-prompt.md#crew-installation), confirm the persistent host and [network plan](docs/deployment.md#choose-how-the-crew-connects). Explain prerequisites and any missing access first. An on-premises host is supported. Do not assume the owner wants cloud resources or internet exposure. After explicit deployment approval, follow [production behind HTTPS](docs/deployment.md#production-behind-https) with the same private owner handoff, restart, recovery and invitation checks as the local path. Verify the intended HTTPS address from crew devices and identify the backup and certificate renewal arrangements. Report any missing tests or infrastructure before declaring success.
+
+## A little tradition
 
 Once a new installation has passed the checks above, end the successful handoff with this one line in the owner's chat, once per installation.
 

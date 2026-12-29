@@ -83,7 +83,7 @@ def list_catalog(actor, kind):
 @bp.post("/api/admin/<any(jobs,phases):kind>")
 @require("admin")
 def create_item(actor, kind):
-    data = body(("name",), management.METADATA[kind])
+    data = body(("name",), management.item_fields(kind))
     name = management.text(data["name"])
     fields = management.item_metadata(kind, data)
     return execute(
@@ -97,8 +97,8 @@ def create_item(actor, kind):
 @bp.patch("/api/admin/<any(jobs,phases):kind>/<int:item_id>")
 @require("admin")
 def update_item(actor, kind, item_id):
-    data = _patch("name", "active", *management.METADATA[kind])
-    changes = management.item_metadata(kind, data)
+    data = _patch("name", "active", *management.item_fields(kind, patch=True))
+    changes = management.item_metadata(kind, data, patch=True)
     if "active" in data:
         management.check_active(data["active"])
         changes["active"] = data["active"]
@@ -110,6 +110,19 @@ def update_item(actor, kind, item_id):
         f"{kind}.update",
         payload,
         lambda conn: management.update_item(conn, actor, kind, item_id, changes),
+    )
+
+
+@bp.patch("/api/management/jobs/<int:job_id>/cutoff")
+@require("admin", "manager")
+def set_cutoff(actor, job_id):
+    data = body(("auto_close_time", "expected_auto_close_time"))
+    changes = management.item_metadata("jobs", data, patch=True)
+    return execute(
+        actor,
+        "jobs.cutoff",
+        {"job_id": positive_id(job_id), **data},
+        lambda conn: management.set_cutoff(conn, actor, job_id, changes),
     )
 
 

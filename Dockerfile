@@ -15,6 +15,9 @@ RUN set -eu; gosu postgres true; apt-get update; \
       libpam-modules libpam-modules-bin libpam-runtime libpam0g login passwd zlib1g; \
     rm -rf /var/lib/apt/lists/*
 COPY LICENSE NOTICE /usr/local/share/doc/orenclocks/
+# PostgreSQL reads this as its own user, even when the checkout used umask 077.
+# The script only references a runtime variable. No secret is copied into the image.
+COPY --chmod=0444 ops/init.sql /docker-entrypoint-initdb.d/01-init.sql
 
 FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 RUN set -eu; apt-get update; \
@@ -32,16 +35,18 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir -r requirem
 COPY LICENSE NOTICE ./
 COPY orenclocks/ orenclocks/
 COPY migrations/ migrations/
+RUN chmod -R a+rX orenclocks migrations
 
 FROM base AS test
 COPY requirements-dev.txt ./
 RUN python -m pip install --disable-pip-version-check --no-cache-dir -r requirements-dev.txt
 COPY tests/ tests/
 COPY ops/__init__.py ops/clock.py ops/test_operator.py ops/
+RUN chmod -R a+rX tests ops
 USER 10001:10001
 CMD ["python", "-m", "pytest", "-p", "no:cacheprovider", "-q"]
 
 FROM base AS runtime
 USER 10001:10001
 EXPOSE 8000
-CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8000} --workers 2 --threads 4 'orenclocks:create_app()'"]
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8000} --workers 2 --threads 4 'orenclocks.runtime:serve()'"]

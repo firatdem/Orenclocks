@@ -46,6 +46,8 @@ Full receipts expire after 90 days. Retained keys prevent reuse and cost storage
 - [Team](decisions.md#25-team-contacts-and-invitations) keeps contact details private. A reset requires a new password. A worker with an open shift stays active until someone closes or corrects it.
 - [Jobs](decisions.md#26-job-identity-archival-and-duplication) keeps past time attached to stable IDs. A [phase checklist](decisions.md#27-saving-a-jobs-allowed-phases) compares the original selection under lock. A [batch import](decisions.md#29-a-job-import-creates-a-whole-batch-or-nothing) rolls back every job on a conflict. Both actions leave one receipt per request.
 - [Reports](decisions.md#28-report-filters-and-downloads) use the same filters for entries, totals and CSV files. [Daily attendance](decisions.md#30-attendance-and-long-shifts) adds completed intervals so a gap between shifts adds no hours.
+- [Daily cutoffs](decisions.md#31-a-scheduled-clock-out-is-an-estimate) save a deadline at clock-in. A phase change keeps it. A supervisor can verify the estimate or replace it with the actual end.
+- [Overtime review](decisions.md#32-approve-the-hours-a-supervisor-actually-reviewed) covers one person's full job day. A correction clears the active decision and keeps its history. Approval never changes recorded hours.
 
 **Why review container findings individually?** One advisory can appear against several packages. For each match, check the installed build, the affected feature and whether untrusted input can reach it. PostgreSQL links to libxml2, for example, while the built-in workflows use no SQL/XML. Revisit that assessment before adding XML imports or direct database clients. Keep [unresolved findings](verification.md#container-findings) visible.
 

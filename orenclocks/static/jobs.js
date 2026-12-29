@@ -5,11 +5,28 @@ const count = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
 const same = (a, b) => a.size === b.size && [...a].every(id => b.has(id));
 const matches = (text, term) => text?.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase());
 
+// Jobs and Crew both edit a recurring local time. Never convert it through the device's zone.
+export function cutoffEditor(form, current, timezone) {
+  const { auto_close_enabled: enabled, auto_close_time: time } = form.elements;
+  enabled.checked = current != null;
+  time.value = current ?? "00:00";
+  form.querySelector(".cutoff-zone").textContent = timezone
+    ? "Organization time · " + timezone.replaceAll("_", " ") : "Organization time";
+  enabled.onchange = () => {
+    time.parentElement.hidden = time.disabled = !enabled.checked;
+    if (enabled.checked && !time.value) time.value = "00:00";
+  };
+  enabled.onchange();
+  return () => enabled.checked ? time.value : null;
+}
+
 export function jobDirectory({ get, request, write, run, openReport, openCrew }) {
   const search = $("catalog-search"), status = $("catalog-status"), list = $("catalog-list");
   const detail = $("catalog-detail"), dialog = $("item-dialog"), form = $("item-editor");
+  const textFields = ["name", "job_number", "site_address", "code"];
+  const rules = $("job-rules");
   let jobs = [], phases = [], crew = [], links = new Map(), linkedJobs = new Map();
-  let library = false, selected = null, changed = false;
+  let library = false, selected = null, changed = false, timezone;
 
   function canLeave() {
     if (!changed || $("jobs").hidden) return true;
@@ -28,22 +45,40 @@ export function jobDirectory({ get, request, write, run, openReport, openCrew })
     $("item-submit").textContent = (isEdit ? "Save" : copy ? "Duplicate" : "Create") + " " + noun;
     $("item-name-label").textContent = job ? "Job name" : "Phase name";
     $("item-help").textContent = copy ? "Copy active phases from " + record.name +
-      ". Job number, address and time entries stay with the original." :
+      ". Job number, address and time entries stay with the original. Both job rules start off." :
       attach ? "This phase will also be available in the phase library." :
-      isEdit ? "A rename also updates the name on historical reports." :
+      isEdit ? "Renames also update past reports." :
       job ? "Choose allowed phases after creating the job." : "Assign it to jobs from their phase checklists.";
-    for (const key of ["name", "job_number", "site_address", "code"]) {
+    for (const key of textFields) {
       const field = form.elements[key];
       const include = key === "name" || (!attach && (job ? key !== "code" : key === "code"));
       field.disabled = field.parentElement.hidden = !include;
       if (isEdit) field.value = record[key] ?? "";
     }
+    rules.hidden = rules.disabled = !job || copy;
+    const previous = !rules.disabled && isEdit ? record : null;
+    const review = previous?.review_after_8h ?? false;
+    form.elements.review_after_8h.checked = review;
+    const cutoff = previous?.auto_close_time ?? null;
+    const readCutoff = cutoffEditor(form, cutoff, timezone);
     form.onsubmit = event => {
       event.preventDefault();
       const data = {};
-      for (const [key, raw] of new FormData(form)) {
-        const value = raw.trim();
+      for (const key of textFields) {
+        const field = form.elements[key];
+        if (field.disabled) continue;
+        const value = field.value.trim();
         if (isEdit ? value !== (record[key] ?? "") : value) data[key] = value;
+      }
+      // Include the original cutoff only when editing it. A supervisor can change it from Crew.
+      if (!rules.disabled) {
+        const checked = form.elements.review_after_8h.checked;
+        if (checked !== review) data.review_after_8h = checked;
+        const next = readCutoff();
+        if (next !== cutoff) {
+          data.auto_close_time = next;
+          if (isEdit) data.expected_auto_close_time = cutoff;
+        }
       }
       dialog.close();
       if (!Object.keys(data).length) return;
@@ -172,6 +207,12 @@ export function jobDirectory({ get, request, write, run, openReport, openCrew })
     identity.append(element("p", [record.active ? "Active" : "Archived", record.job_number || record.code]
       .filter(Boolean).join(" · "), "eyebrow"), element("h2", record.name));
     if (record.site_address) identity.append(element("p", record.site_address, "subtle"));
+    if (!library) {
+      const enabled = [];
+      if (record.review_after_8h) enabled.push("Review hours over 8");
+      if (record.auto_close_time) enabled.push("Daily cutoff " + record.auto_close_time);
+      if (enabled.length) identity.append(element("p", enabled.join(" · "), "job-rule-summary"));
+    }
     const controls = element("div", undefined, "catalog-actions");
     controls.append(button("Edit", () => edit("Edit", record)));
     if (!library) controls.append(button("Duplicate", () => edit("Duplicate", record)));
@@ -267,6 +308,7 @@ export function jobDirectory({ get, request, write, run, openReport, openCrew })
       ["admin/jobs", "admin/phases", "admin/job-phases", "board"].map(path => get(path)));
     jobs = j.jobs;
     phases = p.phases;
+    timezone = snapshot.timezone;
     crew = snapshot.crew.filter(person => person.entry_id);
     const enabled = new Set(phases.filter(phase => phase.active).map(phase => phase.id));
     links = new Map();
@@ -286,6 +328,7 @@ export function jobDirectory({ get, request, write, run, openReport, openCrew })
   function reset() {
     importer.clear();
     jobs = []; phases = []; crew = []; links.clear(); linkedJobs.clear();
+    timezone = null;
     changed = false;
     switchView(false);
     list.replaceChildren();

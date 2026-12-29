@@ -9,7 +9,7 @@ from psycopg.errors import ExclusionViolation, UniqueViolation
 from orenclocks.db import connect
 from orenclocks.errors import Problem
 from orenclocks.repositories import receipts
-from orenclocks.services import management
+from orenclocks.services import management, overtime
 from orenclocks.services.auth import identify, keyed_digest
 from orenclocks.services.board import authorize_punch
 
@@ -75,7 +75,8 @@ def perform(actor, token_hash, key, operation, payload, change, *, generation, c
     identity = (actor["org_id"], actor["id"], key)
     with connect() as conn:
         # Order requests for this worker and re-check permission before any replay.
-        current = identify(conn, token_hash, lock_for=actor, lock_with=crew_member_id)
+        target = payload["worker_id"] if operation == "overtime.approve" else crew_member_id
+        current = identify(conn, token_hash, lock_for=actor, lock_with=target)
         if any(current[k] != actor[k] for k in ("org_id", "id", "role")):
             raise Problem(403, "forbidden", "Your permissions changed. Sign in again.")
         if crew_member_id is not None:
@@ -98,6 +99,8 @@ def perform(actor, token_hash, key, operation, payload, change, *, generation, c
         else:
             if operation in ("entry.record", "entry.correct", "entry.void"):
                 management.authorize_review(conn, current, operation, payload)
+            elif operation == "overtime.approve":
+                overtime.authorize(conn, current, payload)
             result, status = _replay(saved, operation, fingerprint)
     # Never send a success or a definitive rejection until COMMIT succeeds.
     return result, status, saved is not None

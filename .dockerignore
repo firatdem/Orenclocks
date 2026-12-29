@@ -12,6 +12,7 @@
 !ops/
 ops/*
 !ops/__init__.py
+!ops/init.sql
 !ops/clock.py
 !ops/test_operator.py
 **/__pycache__/

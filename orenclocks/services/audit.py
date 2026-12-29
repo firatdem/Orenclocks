@@ -14,7 +14,7 @@ PAGE_SIZE = 30
 _FIELDS = {
     "organization": ("id", "name", "timezone"),
     "user": ("id", "display_name", "role", "active", "password_changed", "email_changed"),
-    "job": ("id", "name", "active", "job_number", "address_changed"),
+    "job": ("id", "name", "active", "job_number", "address_changed", "auto_close_time", "review_after_8h"),
     "phase": ("id", "name", "active", "code"),
     "job_phase": ("job_id", "phase_id", "active"),
     "time_entry": (
@@ -26,6 +26,12 @@ _FIELDS = {
         "phase_name",
         "started_at",
         "ended_at",
+        "auto_close_at",
+        "estimated_end",
+        "day",
+        "timezone",
+        "overtime_hours",
+        "entry_ids",
         "voided_at",
         "replaces_id",
     ),
@@ -50,7 +56,11 @@ def _snapshot(entity_type, data):
         if key == "id" or key.endswith("_id"):
             if (type(value) is int and 0 < value < 2**63) or (key == "replaces_id" and value is None):
                 fields[key] = value
-        elif key in ("active", "password_changed", "email_changed", "address_changed"):
+        elif key == "auto_close_time":
+            if value is None or isinstance(value, str):
+                fields[key] = value
+        elif key in ("active", "password_changed", "email_changed", "address_changed",
+                     "review_after_8h", "estimated_end"):
             if isinstance(value, bool):
                 fields[key] = value
         elif key.endswith("_at"):
@@ -59,7 +69,10 @@ def _snapshot(entity_type, data):
                 fields[key] = datetime.fromisoformat(value).isoformat() if value is not None else None
             except (TypeError, ValueError):
                 continue
-        elif isinstance(value, str):
+        elif key == "entry_ids":
+            if isinstance(value, list) and all(type(i) is int and 0 < i < 2**63 for i in value):
+                fields[key] = value
+        elif isinstance(value, str) or (key == "overtime_hours" and type(value) in (int, float)):
             fields[key] = value
     return fields or None
 
